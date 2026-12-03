@@ -17,7 +17,7 @@ UA = "gipfelkompass-datenupdate (github.com/sebikoebke/gipfelkompass)"
 
 
 def query(s, w, n, e):
-    return ('[out:csv(::lat,::lon,name,ele;false;"\\t")][timeout:900][maxsize:1073741824];'
+    return ('[out:csv(::lat,::lon,name,ele;false;"\\t")][timeout:600];'
             f'node["natural"~"^(peak|volcano)$"]["name"]({s},{w},{n},{e});out;')
 
 
@@ -31,7 +31,7 @@ def fetch(q):
                 text = r.read().decode("utf-8", "replace")
             first = text.split("\n", 1)[0]
             if text and not re.match(r"^-?\d", first):
-                raise RuntimeError("unerwartete Antwort: " + first[:120])
+                raise RuntimeError("unerwartete Antwort: " + " ".join(text[:400].split()))
             return text
         except Exception as ex:
             print(f"  Versuch {attempt + 1} an {url} fehlgeschlagen: {ex}", flush=True)
