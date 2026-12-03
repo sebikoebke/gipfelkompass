@@ -48,13 +48,22 @@ th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
 th{font-size:13px;color:var(--mut);font-weight:600}
 td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .note{font-size:13px;color:var(--mut);margin-top:18px}
+.loc{flex:1 1 260px;max-width:440px}
+.sbox{position:relative}.sbox input{width:100%}
+#sug{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:4px;list-style:none;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.2);max-height:min(60vh,400px);overflow:auto}
+#sug li{padding:9px 12px;border-radius:8px;cursor:pointer;min-height:44px}
+#sug li[aria-selected=true],#sug li:hover{background:var(--card)}
+#sug b{display:block;font-weight:600}#sug span{font-size:13px;color:var(--mut)}
+.locline{font-size:13px;color:var(--mut);margin-top:6px;min-height:1.4em}
 @media(max-width:600px){table{font-size:14px}}
 </style>
 </head>
 <body>
 <header class="band"><div class="wrap top">
   <div><h1>Gipfelkompass</h1><p class="sub">Welche Berge siehst du von hier – berechnet aus dem echten Gelände</p></div>
-  <label style="flex:1 1 220px;max-width:340px"><span class="lbl">Standort</span><select id="vp"></select></label>
+  <div class="loc"><label class="lbl" for="q" style="display:block">Standort</label>
+    <div class="sbox"><input id="q" type="search" enterkeyhint="search" placeholder="Ort, Gipfel oder Adresse suchen" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" hidden></ul></div>
+    <div class="locline" id="locLine"></div></div>
 </div></header>
 
 <main class="band" style="padding-top:0"><div class="wrap">
@@ -65,10 +74,11 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <span class="meta" id="rMeta"></span>
   </div>
 
-  <div class="row"><button class="pri" id="btnC">Kompass starten</button><button id="bL" aria-label="Ein halbes Grad nach links">−½°</button><button id="bR" aria-label="Ein halbes Grad nach rechts">+½°</button></div>
+  <div class="row"><button class="pri" id="btnC">Kompass starten</button><button class="pri" id="btnGps">Aktuellen Standort verwenden</button></div>
   <div class="row">
     <div class="seg" role="group" aria-label="Bildausschnitt"><button data-f="4">4°</button><button data-f="10">10°</button><button data-f="25">25°</button><button data-f="60">60°</button></div>
     <div class="seg" role="group" aria-label="Überhöhung"><button data-x="1">1×</button><button data-x="2">2×</button><button data-x="4">4×</button></div>
+    <button id="bL" aria-label="Ein halbes Grad nach links">−½°</button><button id="bR" aria-label="Ein halbes Grad nach rechts">+½°</button>
   </div>
   <div class="status" id="st"></div>
 
@@ -76,12 +86,6 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
     <p style="margin:8px 0;font-size:15px">Handykompasse liegen oft 5–10° daneben. Wähle einen Gipfel, den du sicher erkennst, richte das Handy genau darauf und tippe auf „Übernehmen“.</p>
     <div class="row" style="margin-top:4px"><select id="calP" style="flex:1 1 180px"></select><button class="pri" id="btnCal">Übernehmen</button><button id="btnCalR">Zurücksetzen</button></div>
     <div class="status" id="calSt"></div>
-  </details>
-
-  <details><summary>Eigener Standort</summary>
-    <div class="row"><button id="btnGps">GPS-Position verwenden</button>
-    <label>Augenhöhe (m ü. M.) <input id="alt" type="number" inputmode="numeric" style="width:7em"></label></div>
-    <div class="status" id="gpsSt"></div>
   </details>
 
   <table><thead><tr><th>Sichtbare Gipfel im Bild</th><th style="text-align:right">Richtung</th><th style="text-align:right">Entfernung</th><th style="text-align:right">Höhe</th></tr></thead><tbody id="tb"></tbody></table>
@@ -92,7 +96,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script>
 {
 const R=6371000,K=0.13,DECL=3.4,DMAX=320000,RAD=Math.PI/180;
-const VIEWS=[["Feldberg (Höchsten, Wetterwarte)",47.8742,8.0040,1493],["Feldbergturm (Seebuck)",47.8660,8.0180,1448],["Herzogenhorn",47.8337,8.0335,1415],["Belchen",47.8228,7.8336,1414],["Schauinsland",47.9110,7.8980,1284],["Kandel",48.0630,8.0130,1241],["Blauen",47.7780,7.6730,1165],["Freiburg, Münsterplatz",47.9955,7.8530,278]];
+const VIEWS=[["Feldberg (Höchsten)",47.8742,8.0040,1493],["Feldbergturm (Seebuck)",47.8660,8.0180,1448],["Herzogenhorn",47.8337,8.0335,1415],["Belchen",47.8228,7.8336,1414],["Schauinsland",47.9110,7.8980,1284],["Kandel",48.0630,8.0130,1241],["Blauen",47.7780,7.6730,1165],["Freiburg, Münsterplatz",47.9955,7.8530,278]];
 const FALLBACK=[["Mont Blanc",45.8326,6.8652,4806],["Grand Combin",45.9375,7.2992,4314],["Matterhorn",45.9764,7.6586,4478],["Weisshorn",46.1013,7.7161,4506],["Dom",46.0939,7.8585,4545],["Bietschhorn",46.3919,7.8510,3934],["Blüemlisalp",46.4953,7.7708,3661],["Jungfrau",46.5368,7.9625,4158],["Mönch",46.5585,7.9973,4107],["Eiger",46.5776,8.0053,3967],["Trugberg",46.5310,8.0230,3933],["Finsteraarhorn",46.5372,8.1261,4274],["Schreckhorn",46.5895,8.1183,4078],["Wetterhorn",46.6365,8.1164,3692],["Titlis",46.7720,8.4373,3238],["Tödi",46.8114,8.9149,3614],["Glärnisch",46.9938,8.9921,2914],["Säntis",47.2494,9.3433,2502],["Zugspitze",47.4211,10.9853,2962],["Pilatus",46.9790,8.2550,2128],["Rigi",47.0567,8.4850,1798],["Feldberg",47.8742,8.0040,1493],["Belchen",47.8228,7.8336,1414],["Schauinsland",47.9110,7.8980,1284],["Grand Ballon",47.9013,7.0986,1424],["Chasseral",47.1333,7.0597,1607]].map(([n,a,o,e])=>[a,o,e,n]);
 const $=id=>document.getElementById(id);
 const fig=$("fig"),cv=$("cv"),sv=$("sv"),ctx=cv.getContext("2d");
@@ -131,7 +135,8 @@ async function demAt(lat,lon){for(let i=0;i<80;i++){miss=false;const h=elev(lat,
 
 /* ---------- Standort ---------- */
 const O={lat:0,lon:0,h:0,sp:0,cp:0,ver:0};
-function setObs(lat,lon,h){O.lat=lat;O.lon=lon;O.h=h;O.sp=Math.sin(lat*RAD);O.cp=Math.cos(lat*RAD);O.ver++;cols.clear();$("alt").value=Math.round(h);loadPeaks();redrawSoon()}
+function setObs(lat,lon,h){O.lat=lat;O.lon=lon;O.h=h;O.sp=Math.sin(lat*RAD);O.cp=Math.cos(lat*RAD);O.ver++;cols.clear();locText();loadPeaks();redrawSoon()}
+function locText(){$("locLine").textContent=`${fmt(O.lat,4)}° N, ${fmt(O.lon,4)}° O · Augenhöhe ${Math.round(O.h).toLocaleString("de-DE")} m`}
 
 /* ---------- Strahlen: sichtbare Geländestücke je Richtung ---------- */
 const cols=new Map();
@@ -302,16 +307,49 @@ let calCur="";
 function fillCal(list){const sel=$("calP"),cur=sel.value||calCur;const names=[...new Set(list.map(q=>q.p.n))].sort((a,b)=>a.localeCompare(b,"de"));const html=names.map(n=>`<option${n===cur?" selected":""}>${esc(n)}</option>`).join("");if(sel.dataset.h!==html){sel.innerHTML=html;sel.dataset.h=html}}
 function setFov(f){S.fov=f;store.set("fov",f);document.querySelectorAll("[data-f]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.f===f));redrawSoon()}
 function setEx(x){S.ex=x;store.set("ex",x);document.querySelectorAll("[data-x]").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.x===x));redrawSoon()}
-async function setView(i){S.vi=i;store.set("vi",i);const v=VIEWS[i];setObs(v[1],v[2],v[3]+2);const ver=O.ver;
-  const g=await demAt(v[1],v[2]);if(g!=null&&ver===O.ver&&g+1.8>O.h)setObs(v[1],v[2],g+1.8)}
-$("vp").innerHTML=VIEWS.map((v,i)=>`<option value="${i}">${esc(v[0])}</option>`).join("")+`<option value="gps" disabled>Eigener Standort (GPS)</option>`;
-$("vp").value=S.vi;$("vp").onchange=e=>{if(e.target.value!=="gps")setView(+e.target.value)};
+/* ---------- Standortsuche ---------- */
+let locName="",goSeq=0;
+async function demMax(lat,lon){let m=null;const r=40/111320;for(const [a,b] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const g=await demAt(lat+a*r,lon+b*r/Math.cos(lat*RAD));if(g!=null)m=m==null?g:Math.max(m,g)}return m}
+async function goTo(name,lat,lon,hp){
+  const seq=++goSeq;locName=name;$("q").value=name;hideSug();
+  if(hp!=null)setObs(lat,lon,hp+2);else $("locLine").textContent="Lade Gelände für diesen Ort …";
+  const g=await demMax(lat,lon);if(seq!==goSeq)return;
+  const h=Math.max(hp!=null?hp+2:-1e9,(g!=null?g:(hp!=null?hp:300))+1.8);
+  if(hp==null||Math.abs(h-O.h)>0.5)setObs(lat,lon,h);
+}
+const PRE=VIEWS.map(v=>({n:v[0],d:"Aussichtspunkt im Schwarzwald",lat:v[1],lon:v[2],h:v[3]}));
+const TYPE={peak:"Gipfel",volcano:"Vulkan",city:"Stadt",town:"Stadt",village:"Dorf",hamlet:"Weiler",suburb:"Stadtteil",neighbourhood:"Viertel",mountain_range:"Gebirge",ridge:"Grat",viewpoint:"Aussichtspunkt",saddle:"Pass",alpine_hut:"Hütte",wilderness_hut:"Hütte",attraction:"Sehenswürdigkeit",tower:"Turm"};
+let sugItems=[],sugSel=-1,sAC=null,sT=0;
+function showSug(items,msg){sugItems=items;sugSel=items.length?0:-1;const ul=$("sug");
+  ul.innerHTML=items.map((it,i)=>`<li role="option" id="sg${i}" data-i="${i}" aria-selected="${i===sugSel}"><b>${esc(it.n)}</b><span>${esc(it.d)}</span></li>`).join("")||`<li aria-disabled="true"><span>${esc(msg||"Nichts gefunden")}</span></li>`;
+  ul.hidden=false;$("q").setAttribute("aria-expanded","true")}
+function hideSug(){$("sug").hidden=true;$("q").setAttribute("aria-expanded","false")}
+async function search(q){
+  q=q.trim();const ql=q.toLowerCase(),pre=PRE.filter(p=>!ql||p.n.toLowerCase().includes(ql));
+  if(q.length<2){showSug(pre);return}
+  if(sAC)sAC.abort();const ac=sAC=new AbortController();
+  try{const r=await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=de&limit=8&lat=${O.lat.toFixed(3)}&lon=${O.lon.toFixed(3)}`,{signal:ac.signal});
+    const j=await r.json();if(ac!==sAC)return;
+    const items=(j.features||[]).map(f=>{const p=f.properties||{},c=f.geometry.coordinates,t=TYPE[p.osm_value]||"";
+      const nm=p.name||[p.street,p.housenumber].filter(Boolean).join(" ")||p.city||"Ort";
+      return{n:nm,d:[t,p.city&&p.city!==nm?p.city:"",p.state,p.country].filter(Boolean).join(", "),lat:c[1],lon:c[0],h:null}});
+    showSug(pre.concat(items).slice(0,10))}
+  catch(e){if(e.name!=="AbortError")showSug(pre,"Suche gerade nicht erreichbar")}
+}
+function pick(it){if(!it)return;$("q").blur();goTo(it.n,it.lat,it.lon,it.h)}
+$("q").addEventListener("input",e=>{clearTimeout(sT);const v=e.target.value;sT=setTimeout(()=>search(v),250)});
+$("q").addEventListener("focus",()=>{$("q").select();search("")});
+$("q").addEventListener("keydown",e=>{
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(!sugItems.length)return;sugSel=(sugSel+(e.key==="ArrowDown"?1:-1)+sugItems.length)%sugItems.length;[...$("sug").children].forEach((li,i)=>li.setAttribute("aria-selected",i===sugSel))}
+  else if(e.key==="Enter"){e.preventDefault();clearTimeout(sT);if(!$("sug").hidden&&sugItems[sugSel])pick(sugItems[sugSel]);else search($("q").value)}
+  else if(e.key==="Escape"){hideSug();$("q").value=locName;$("q").blur()}});
+$("sug").addEventListener("pointerdown",e=>{const li=e.target.closest("li[data-i]");if(li){e.preventDefault();pick(sugItems[+li.dataset.i])}});
+document.addEventListener("pointerdown",e=>{if(!e.target.closest(".sbox")&&!$("sug").hidden){hideSug();$("q").value=locName}});
 document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>setFov(+b.dataset.f));
 document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>setEx(+b.dataset.x));
 const nudge=d=>{if(S.live){S.off+=d;store.set("off",S.off);calText()}else{S.hd=norm(S.hd+d);store.set("hd",S.hd)}redrawSoon()};
 $("bL").onclick=()=>nudge(-0.5);$("bR").onclick=()=>nudge(0.5);
 addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;if(e.key==="ArrowLeft")nudge(-0.5);if(e.key==="ArrowRight")nudge(0.5)});
-$("alt").onchange=e=>{const v=parseFloat(e.target.value);if(isFinite(v))setObs(O.lat,O.lon,v)};
 let drag=null;
 fig.addEventListener("pointerdown",e=>{if(S.live)return;drag={x:e.clientX,hd:S.hd};fig.setPointerCapture(e.pointerId)});
 fig.addEventListener("pointermove",e=>{if(!drag)return;S.hd=norm(drag.hd-(e.clientX-drag.x)*S.fov/W);redrawSoon()});
@@ -344,16 +382,16 @@ $("btnCal").onclick=()=>{const q=vis.find(v=>v.p.n===$("calP").value);if(!q)retu
   if(!S.live||S.raw==null){$("calSt").textContent="Erst den Kompass starten, dann auf den Gipfel zielen.";return}
   calCur=q.p.n;S.off=wrap(q.p.az-(S.raw+DECL));store.set("off",S.off);calText();redrawSoon()};
 $("btnCalR").onclick=()=>{S.off=0;store.set("off",0);calText();redrawSoon()};
-$("btnGps").onclick=()=>{if(!navigator.geolocation){$("gpsSt").textContent="Kein GPS verfügbar.";return}
-  $("gpsSt").textContent="Suche Position …";
-  navigator.geolocation.getCurrentPosition(async pos=>{const c=pos.coords;$("gpsSt").textContent="Position gefunden, lade Gelände …";
-    const g=await demAt(c.latitude,c.longitude);const h=(g!=null?g:(c.altitude||300))+1.7;
-    $("vp").value="gps";setObs(c.latitude,c.longitude,h);
-    $("gpsSt").textContent=`${fmt(c.latitude,4)}° N, ${fmt(c.longitude,4)}° O · Augenhöhe ${Math.round(h)} m`+(g!=null?" (aus Geländemodell)":"")},
-  ()=>{$("gpsSt").textContent="Standort nicht freigegeben – bitte in den Einstellungen erlauben oder Standort aus der Liste wählen."},{enableHighAccuracy:true,timeout:15000})};
+$("btnGps").onclick=()=>{if(!navigator.geolocation){$("st").textContent="Dieses Gerät meldet keinen Standort – oben einen Ort suchen.";return}
+  $("st").textContent="Suche deinen Standort …";
+  navigator.geolocation.getCurrentPosition(async pos=>{const c=pos.coords,la=c.latitude,lo=c.longitude;
+    $("st").textContent=`Standort gefunden (± ${Math.round(c.accuracy)} m).`;goTo("Aktueller Standort",la,lo,null);
+    try{const r=await fetch(`https://photon.komoot.io/reverse?lat=${la}&lon=${lo}&lang=de`);const p=((await r.json()).features||[])[0]?.properties;
+      if(p&&locName==="Aktueller Standort"){locName="Aktueller Standort · "+(p.name||p.city||p.district||"");$("q").value=locName}}catch(e){}},
+  ()=>{$("st").textContent="Standort nicht freigegeben – in den Einstellungen für Safari erlauben oder oben einen Ort suchen."},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})};
 
 const ro=new ResizeObserver(resize);ro.observe(fig);resize();addEventListener("visibilitychange",()=>{if(!document.hidden)resize()});addEventListener("pageshow",resize);
-setFov(S.fov);setEx(S.ex);calText();setView(S.vi);$("st").textContent="Über das Panorama wischen oder Kompass starten.";
+setFov(S.fov);setEx(S.ex);calText();goTo(PRE[0].n,PRE[0].lat,PRE[0].lon,PRE[0].h);$("st").textContent="Über das Panorama wischen oder Kompass starten.";
 }
 </script>
 </body>
