@@ -76,11 +76,6 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   </div>
 
   <div class="row"><button class="pri" id="btnC">Kompass starten</button><button class="pri" id="btnGps">Aktuellen Standort verwenden</button></div>
-  <div class="row">
-    <div class="seg" role="group" aria-label="Bildausschnitt"><button data-f="4">4°</button><button data-f="10">10°</button><button data-f="25">25°</button><button data-f="60">60°</button></div>
-    <div class="seg" role="group" aria-label="Überhöhung"><button data-x="1">1×</button><button data-x="2">2×</button><button data-x="4">4×</button></div>
-    <button id="bL" aria-label="Ein halbes Grad nach links">−½°</button><button id="bR" aria-label="Ein halbes Grad nach rechts">+½°</button>
-  </div>
   <div class="status" id="st"></div>
 
   <details id="cal"><summary>Kompass kalibrieren</summary>
@@ -91,7 +86,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
   <table><thead><tr><th>Sichtbare Gipfel im Bild</th><th style="text-align:right">Richtung</th><th style="text-align:right">Entfernung</th><th style="text-align:right">Höhe</th></tr></thead><tbody id="tb"></tbody></table>
 
-  <p class="note">Gelände: AWS Terrain Tiles (SRTM u. a.), Gipfel: © OpenStreetMap-Mitwirkende (ODbL). Gerechnet mit Erdkrümmung und Lichtbrechung (k = 0,13), Sichtweite bis 320 km, Höhe 1:1 (Überhöhung wählbar). Farben: unter 1800 m grün, darüber Fels und Schnee; je weiter weg, desto dunstiger. Magnetische Missweisung (+3,4°) ist eingerechnet.</p>
+  <p class="note">Gelände: AWS Terrain Tiles (SRTM u. a.), Gipfel: © OpenStreetMap-Mitwirkende (ODbL). Gerechnet mit Erdkrümmung und Lichtbrechung (k = 0,13), Sichtweite bis 320 km, Höhe 1:1. Farben: unter 1800 m grün, darüber Fels und Schnee; je weiter weg, desto dunstiger. Magnetische Missweisung (+3,4°) ist eingerechnet.</p>
 </div></main>
 
 <script>
@@ -102,7 +97,7 @@ const FALLBACK=[["Mont Blanc",45.8326,6.8652,4806],["Grand Combin",45.9375,7.299
 const $=id=>document.getElementById(id);
 const fig=$("fig"),cv=$("cv"),sv=$("sv"),ctx=cv.getContext("2d");
 const store={get(k,d){try{const v=localStorage.getItem("gk2_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("gk2_"+k,JSON.stringify(v))}catch(e){}}};
-const S={vi:store.get("vi",0),hd:store.get("hd",180),fov:store.get("fov",10),ex:store.get("ex",1),off:store.get("off",0),live:false,raw:null,sx:null,sy:null};
+const S={vi:store.get("vi",0),hd:store.get("hd",180),fov:15,ex:1,off:store.get("off",0),live:false,raw:null,sx:null,sy:null};
 const fmt=(v,d=1)=>v.toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d});
 const norm=a=>((a%360)+360)%360,wrap=a=>((a+540)%360)-180;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -346,10 +341,7 @@ $("q").addEventListener("keydown",e=>{
   else if(e.key==="Escape"){hideSug();$("q").value=locName;$("q").blur()}});
 $("sug").addEventListener("pointerdown",e=>{const li=e.target.closest("li[data-i]");if(li){e.preventDefault();pick(sugItems[+li.dataset.i])}});
 document.addEventListener("pointerdown",e=>{if(!e.target.closest(".sbox")&&!$("sug").hidden){hideSug();$("q").value=locName}});
-document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>setFov(+b.dataset.f));
-document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>setEx(+b.dataset.x));
 const nudge=d=>{if(S.live){S.off+=d;store.set("off",S.off);calText()}else{S.hd=norm(S.hd+d);store.set("hd",S.hd)}redrawSoon()};
-$("bL").onclick=()=>nudge(-0.5);$("bR").onclick=()=>nudge(0.5);
 addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;if(e.key==="ArrowLeft")nudge(-0.5);if(e.key==="ArrowRight")nudge(0.5)});
 let drag=null,pinch=null;const ptr=new Map();
 const pdist=()=>{const [a,b]=[...ptr.values()];return Math.hypot(a.x-b.x,a.y-b.y)||1};
@@ -366,7 +358,7 @@ fig.addEventListener("wheel",e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefau
 addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey))return;
   if(["+","=","Add"].includes(e.key)||e.code==="NumpadAdd"){e.preventDefault();setFov(S.fov/1.25)}
   else if(["-","_","Subtract"].includes(e.key)||e.code==="NumpadSubtract"){e.preventDefault();setFov(S.fov*1.25)}
-  else if(e.key==="0"||e.code==="Numpad0"){e.preventDefault();setFov(10)}});
+  else if(e.key==="0"||e.code==="Numpad0"){e.preventDefault();setFov(15)}});
 
 function rawHeading(e){
   if(e.webkitCompassHeading!=null&&!isNaN(e.webkitCompassHeading)){const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;return norm(e.webkitCompassHeading+so)}
