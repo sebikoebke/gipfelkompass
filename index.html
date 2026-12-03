@@ -293,29 +293,33 @@ function labels(C,Y,top,step){
     vis.push({p,x,a,e,y:Y(ya)/dpr});
   }
   vis.sort((m,n)=>n.a-m.a);
-  /* Beschriftet werden nur die 10 höchsten Gipfel im Bild und 5 Gipfel, die ein Stück davor liegen */
-  const byE=vis.slice().sort((m,n)=>n.e-m.e),hi=byE.slice(0,10),dm=hi.map(q=>q.p.d).sort((m,n)=>m-n)[hi.length>>1]||0,
-    fr=byE.slice(10).filter(q=>q.p.d<dm*0.8).slice(0,5);
-  const cands=hi.concat(fr),boxes=cands.map(q=>({a:q.x-4,b:q.x+4,t:q.y-4,u:q.y+4})).concat([{a:0,b:135,t:0,u:36}]),leads=[],ov=(r,q)=>r.a<q.b&&r.b>q.a&&r.t<q.u&&r.u>q.t;
+  const boxes=[{a:0,b:135,t:0,u:36}],leads=[],ov=(r,q)=>r.a<q.b&&r.b>q.a&&r.t<q.u&&r.u>q.t;
   const cr=(a,b)=>{const d=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);const A=[a[0],a[1]],B=[a[2],a[3]],Cc=[b[0],b[1]],D=[b[2],b[3]];return d(A,B,Cc)*d(A,B,D)<0&&d(Cc,D,A)*d(Cc,D,B)<0};
   const hit=(x1,y1,x2,y2,k)=>{for(let i=0;i<=10;i++){const x=x1+(x2-x1)*i/10,y=y1+(y2-y1)*i/10;if(x>k.a&&x<k.b&&y>k.t&&y<k.u)return true}return false};
   const shown=[];
-  if(W<600)for(const q of cands){
-    let t=q.p.n;const cw2=6.4,room=q.y-12;let n=Math.min(t.length,Math.floor((room-4)/cw2));if(n<4)continue;if(n<t.length)t=t.slice(0,n-1)+"…";
+  const placeV=q=>{
+    let t=q.p.n;const cw2=6.4,room=q.y-12;let n=Math.min(t.length,Math.floor((room-4)/cw2));if(n<4)return false;if(n<t.length)t=t.slice(0,n-1)+"…";
     const L=t.length*cw2+4;
     for(const dx of [0,-13,13,-26,26]){const lx=q.x+dx;if(lx<8||lx>W-8)continue;
       const bot=q.y-8-(dx?6:0),box={a:lx-7,b:lx+7,t:bot-L,u:bot+1},Ld=[lx,bot+1,q.x,q.y-5];if(box.t<2)continue;
       if(boxes.some(k=>ov(box,k)||(dx&&hit(Ld[0],Ld[1],Ld[2],Ld[3],k)))||leads.some(l=>hit(l[0],l[1],l[2],l[3],box)||(dx&&cr(l,Ld))))continue;
       boxes.push(box);if(dx)leads.push(Ld);shown.push(q);
-      o+=(dx?`<line x1="${lx}" y1="${bot+1}" x2="${q.x}" y2="${q.y-5}" stroke="rgba(15,39,64,.55)"/>`:"")+`<circle cx="${q.x}" cy="${q.y}" r="2.4" fill="#e4002b" stroke="#fff" stroke-width="1"/><text transform="translate(${lx} ${bot}) rotate(-90)" dominant-baseline="central" fill="#0f2740" stroke="rgba(255,255,255,.85)" stroke-width="3" paint-order="stroke" font-size="11.5" font-weight="600">${esc(t)}</text>`;break}}
-  else for(const q of cands){
+      o+=(dx?`<line x1="${lx}" y1="${bot+1}" x2="${q.x}" y2="${q.y-5}" stroke="rgba(15,39,64,.55)"/>`:"")+`<circle cx="${q.x}" cy="${q.y}" r="2.4" fill="#e4002b" stroke="#fff" stroke-width="1"/><text transform="translate(${lx} ${bot}) rotate(-90)" dominant-baseline="central" fill="#0f2740" stroke="rgba(255,255,255,.85)" stroke-width="3" paint-order="stroke" font-size="11.5" font-weight="600">${esc(t)}</text>`;return true}return false};
+  const placeH=q=>{
     const t=q.p.n.length>22?q.p.n.slice(0,21)+"…":q.p.n,w=t.length*6.6+6,s2=w/2+8;let done=false;
     for(let r=0;r<8&&!done;r++){const by=q.y-8-r*16;if(by<14)break;
       for(const dx of r?[0,-s2,s2]:[0]){const lx=q.x+dx,a=lx-w/2,b=lx+w/2;if(a<2||b>W-2)continue;
         const box={a:a-3,b:b+3,t:by-12,u:by+3},L=[lx,by+4,q.x,q.y-5];
         if(boxes.some(k=>ov(box,k)||(r&&hit(L[0],L[1],L[2],L[3],k)))||leads.some(l=>hit(l[0],l[1],l[2],l[3],box)||(r&&cr(l,L))))continue;
         boxes.push(box);if(r)leads.push(L);shown.push(q);
-        o+=(r?`<line x1="${lx}" y1="${by+4}" x2="${q.x}" y2="${q.y-5}" stroke="rgba(15,39,64,.55)"/>`:"")+`<circle cx="${q.x}" cy="${q.y}" r="2.6" fill="#e4002b" stroke="#fff" stroke-width="1"/><text x="${lx}" y="${by}" fill="#0f2740" stroke="rgba(255,255,255,.85)" stroke-width="3" paint-order="stroke" font-size="12.5" font-weight="600" text-anchor="middle">${esc(t)}</text>`;done=true;break}}}
+        o+=(r?`<line x1="${lx}" y1="${by+4}" x2="${q.x}" y2="${q.y-5}" stroke="rgba(15,39,64,.55)"/>`:"")+`<circle cx="${q.x}" cy="${q.y}" r="2.6" fill="#e4002b" stroke="#fff" stroke-width="1"/><text x="${lx}" y="${by}" fill="#0f2740" stroke="rgba(255,255,255,.85)" stroke-width="3" paint-order="stroke" font-size="12.5" font-weight="600" text-anchor="middle">${esc(t)}</text>`;return true}}return false};
+  /* Beschriftet werden nur die 10 höchsten Gipfel im Bild und 5 Gipfel, die ein Stück davor liegen.
+     Passt ein Name nicht hin oder liegt ein Gipfel direkt neben einem schon beschrifteten, rückt der nächste nach. */
+  const place=q=>{const db={a:q.x-4,b:q.x+4,t:q.y-4,u:q.y+4};if(boxes.some(k=>ov(db,k))||!(W<600?placeV:placeH)(q))return false;boxes.push(db);return true};
+  const byE=vis.slice().sort((m,n)=>n.e-m.e),tried=new Set();let nh=0,nf=0;
+  for(const q of byE){if(nh>=10)break;tried.add(q);if(place(q))nh++}
+  const dm=shown.map(q=>q.p.d).sort((m,n)=>m-n)[shown.length>>1]||0;
+  for(const q of byE){if(nf>=5)break;if(tried.has(q)||q.p.d>=dm*0.8)continue;if(place(q))nf++}
   sv.innerHTML=o;
   const tol=Math.max(0.12,fov/70);let best=null;
   for(const q of vis){const dd=Math.abs(wrap(q.p.az-hd));if(dd<=tol&&(!best||q.a>best.a))best=q}
