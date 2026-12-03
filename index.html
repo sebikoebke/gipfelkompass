@@ -143,9 +143,18 @@ function column(az){
     const h=elev(lat/RAD,lon/RAD,zf(d),d>40000);
     const a=Math.atan((h-O.h-d*d*c)/d)/RAD;
     if(a>maxA){out.push(maxA,a,d,h,prevVis?0:1);maxA=a;prevVis=true}else prevVis=false;
-    d+=d<4000?12:d*0.003;
+    d+=d<2000?10:d*0.004;
   }
   return {p:new Float32Array(out),top:maxA,ok:!miss};
+}
+function prefetch(hd,fov){
+  let miss2=0;const a0=hd-fov/2-0.5,a1=hd+fov/2+0.5,st=Math.min(0.5,fov/12);
+  for(let az=a0;az<=a1+1e-9;az+=st){const th=az*RAD,sn=Math.sin(th),cs=Math.cos(th);
+    for(let d=25;d<DMAX;d+=Math.max(500,d*0.02)){const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=O.sp*cd+O.cp*sd*cs;
+      const lat=Math.asin(sp2)/RAD,lon=(O.lon*RAD+Math.atan2(sn*sd*O.cp,cd-O.sp*sp2))/RAD,z=zf(d),n=1<<z;
+      const s=Math.sin(lat*RAD),k=z+"/"+Math.floor((lon+180)/360*n)+"/"+Math.floor((0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n);
+      const t=tiles.get(k);if(t===undefined){want(k);miss2++}else if(t===null)miss2++}}
+  return miss2;
 }
 function colAt(key){let c=cols.get(key);if(c)return c;c=column(key/100);if(c.ok){if(cols.size>60000)cols.clear();cols.set(key,c)}return c}
 
@@ -158,7 +167,7 @@ function shade(h,d,dark){
   else if(h<2550){const t=(h-2150)/400;r=lerp(138,240,t);g=lerp(136,244,t);b=lerp(128,249,t)}
   else{r=240;g=244;b=249}
   if(dark){r*=0.62;g*=0.62;b*=0.66}
-  const f=0.8*(1-Math.exp(-d/120000));r=lerp(r,170,f);g=lerp(g,194,f);b=lerp(b,222,f);
+  const f=0.8*(1-Math.exp(-d/120000));r=lerp(r,205,f);g=lerp(g,218,f);b=lerp(b,233,f);
   return (255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0);
 }
 
@@ -224,11 +233,12 @@ const sky=[];
 function draw(){
   if(!W||!O.ver)return;
   const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*100)),hd=S.hd,cw=cv.width,ch=cv.height;
+  if(prefetch(hd,fov)>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";return}
   const C=new Array(W);let top=-90,inc=0;
   for(let x=0;x<W;x++){const az=hd+(x+0.5-W/2)*step;const key=Math.round(norm(az)*100/ks)*ks%36000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
   if(top<-2)top=0.5;
   const ppd=W/fov*S.ex,Y=a=>(H*0.3+(top-a)*ppd)*dpr;
-  for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));const r=lerp(92,214,t),g=lerp(146,228,t),b=lerp(204,240,t);sky[y]=(255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0)}
+  for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));const r=lerp(70,163,t),g=lerp(128,194,t),b=lerp(198,228,t);sky[y]=(255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0)}
   for(let y=0;y<ch;y++)buf.fill(sky[y],y*cw,(y+1)*cw);
   const xs=Math.max(1,Math.round(dpr));
   for(let x=0;x<W;x++){
@@ -283,7 +293,7 @@ function labels(C,Y,top,step){
   $("tb").innerHTML=list.map(q=>`<tr><td>${esc(q.p.n)}</td><td class="n">${fmt(q.p.az)}°</td><td class="n">${fmt(q.p.d/1000,q.p.d<10000?1:0)} km</td><td class="n">${Math.round(q.e).toLocaleString("de-DE")} m</td></tr>`).join("")||`<tr><td colspan="4">${PK.length?"Kein benannter Gipfel in diesem Ausschnitt sichtbar.":"Gipfel werden geladen …"}</td></tr>`;
   fillCal(shown.length?shown:vis.slice(0,30));
 }
-let raf=0;const redrawSoon=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})};
+let raf=0,tmr=0;const redrawSoon=()=>{if(raf||tmr)return;if(queue.length||active)tmr=setTimeout(()=>{tmr=0;raf=requestAnimationFrame(()=>{raf=0;draw()})},350);else raf=requestAnimationFrame(()=>{raf=0;draw()})};
 function loadUI(){const n=queue.length+active;let t=netFail?"Keine Geländedaten erreichbar – Internet prüfen":n?`Lade Gelände … (${n})`:"";if(pkState)t=t?t+" · "+pkState:pkState;$("load").textContent=t;$("load").hidden=!t}
 
 /* ---------- Bedienung ---------- */
