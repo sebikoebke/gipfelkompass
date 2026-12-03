@@ -108,10 +108,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const tiles=new Map(),queue=[];let active=0,nOk=0,nErr=0,netFail=false;
 const tc=document.createElement("canvas");tc.width=tc.height=256;const tx=tc.getContext("2d",{willReadFrequently:true});
 function want(key){if(tiles.has(key))return;tiles.set(key,null);queue.push(key);pump()}
-function pump(){while(active<6&&queue.length){const k=queue.shift();active++;loadTile(k).finally(()=>{active--;pump();loadUI();redrawSoon()})}}
+function pump(){while(active<12&&queue.length){const k=queue.shift();active++;loadTile(k).finally(()=>{active--;pump();loadUI();redrawSoon()})}}
 async function loadTile(key,tries=0){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);
-  try{const r=await fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"+key+".png",{signal:ac.signal});if(!r.ok)throw new Error(r.status);
+  const hs=[...key].reduce((s,c)=>s+c.charCodeAt(0),0)&1?"https://elevation-tiles-prod.s3.amazonaws.com/terrarium/":"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
+  try{const r=await fetch(hs+key+".png",{signal:ac.signal});if(!r.ok)throw new Error(r.status);
     const bl=await r.blob();clearTimeout(tm);const bmp=await createImageBitmap(bl);tx.drawImage(bmp,0,0);const d=tx.getImageData(0,0,256,256).data;
     const a=new Float32Array(65536);for(let i=0,j=0;i<65536;i++,j+=4)a[i]=d[j]*256+d[j+1]+d[j+2]/256-32768;tiles.set(key,a);nOk++}
   catch(e){clearTimeout(tm);if(tries<2&&!netFail)return loadTile(key,tries+1);tiles.set(key,"err");nErr++;if(!nOk&&nErr>3)netFail=true}
@@ -126,7 +127,7 @@ function elev(lat,lon,z,mx){
   if(mx)return Math.max(t[i],t[i+1],t[i+256],t[i+257]);
   return (t[i]*(1-fx)+t[i+1]*fx)*(1-fy)+(t[i+256]*(1-fx)+t[i+257]*fx)*fy;
 }
-let Q=0;const zf=d=>Math.min(13,(d<25000?11:d<210000?10:9)+Q);const pxm=z=>156543*O.cp/(1<<z);
+let Q=0,picVer=-1;const zf=(d,q=Q)=>Math.min(13,(d<25000?11:d<210000?10:9)+q);const pxm=z=>156543*O.cp/(1<<z);
 async function demAt(lat,lon){for(let i=0;i<80;i++){miss=false;const h=elev(lat,lon,12);if(!miss)return h;if(netFail)return null;await sleep(150)}return null}
 
 /* ---------- Standort ---------- */
@@ -136,29 +137,29 @@ function locText(){$("locLine").textContent=`${fmt(O.lat,4)}° N, ${fmt(O.lon,4)
 
 /* ---------- Strahlen: sichtbare Geländestücke je Richtung ---------- */
 const cols=new Map();
-function column(az){
+function column(az,q){
   const th=az*RAD,st=Math.sin(th),ct=Math.cos(th),sp=O.sp,cp=O.cp,l1=O.lon*RAD,c=(1-K)/(2*R);
   miss=false;const out=[];let maxA=-90,prevVis=true,d=25;
   while(d<DMAX){
     const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=sp*cd+cp*sd*ct;
     const lat=Math.asin(sp2),lon=l1+Math.atan2(st*sd*cp,cd-sp*sp2);
-    const z=zf(d),h=elev(lat/RAD,lon/RAD,z,d>40000&&!Q);
+    const z=zf(d,q),h=elev(lat/RAD,lon/RAD,z,d>40000&&!q);
     const a=Math.atan((h-O.h-d*d*c)/d)/RAD;
     if(a>maxA){out.push(maxA,a,d,h,prevVis?0:1);maxA=a;prevVis=true}else prevVis=false;
-    d+=Math.max(d<2000?8:0,Math.min(d*0.004,pxm(z)*(Q?1.2:2)));
+    d+=Math.max(d<2000?8:0,Math.min(d*0.004,pxm(z)*(q?1.6:2)));
   }
   return {p:new Float32Array(out),top:maxA,ok:!miss};
 }
-function prefetch(hd,fov){
+function prefetch(hd,fov,q){
   let miss2=0;const a0=hd-fov/2-0.5,a1=hd+fov/2+0.5,st=Math.min(0.5,fov/12);
   for(let az=a0;az<=a1+1e-9;az+=st){const th=az*RAD,sn=Math.sin(th),cs=Math.cos(th);
     for(let d=25;d<DMAX;d+=Math.max(500,d*0.02)){const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=O.sp*cd+O.cp*sd*cs;
-      const lat=Math.asin(sp2)/RAD,lon=(O.lon*RAD+Math.atan2(sn*sd*O.cp,cd-O.sp*sp2))/RAD,z=zf(d),n=1<<z;
+      const lat=Math.asin(sp2)/RAD,lon=(O.lon*RAD+Math.atan2(sn*sd*O.cp,cd-O.sp*sp2))/RAD,z=zf(d,q),n=1<<z;
       const s=Math.sin(lat*RAD),k=z+"/"+Math.floor((lon+180)/360*n)+"/"+Math.floor((0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n);
       const t=tiles.get(k);if(t===undefined){want(k);miss2++}else if(t===null)miss2++}}
   return miss2;
 }
-function colAt(key){let c=cols.get(key);if(c)return c;c=column(key/500);if(c.ok){if(cols.size>9000)cols.clear();cols.set(key,c)}return c}
+function colAt(key,q){const k=q*200000+key;let c=cols.get(k);if(c)return c;c=column(key/500,q);if(c.ok){if(cols.size>9000)cols.clear();cols.set(k,c)}return c}
 
 /* ---------- Farben ---------- */
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -235,10 +236,16 @@ const sky=[];
 function draw(){
   if(!W||!O.ver)return;
   const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*500)),hd=S.hd,cw=cv.width,ch=cv.height;
-  const nq=Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step))+1));if(nq!==Q){Q=nq;cols.clear()}
-  if(prefetch(hd,fov)>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!queue.length&&!active)setTimeout(redrawSoon,500);return}
-  const C=new Array(cw);let top=-90,inc=0;const dstep=fov/cw,kd=Math.max(1,Math.round(dstep*500));
-  for(let x=0;x<cw;x++){const az=hd+(x+0.5-cw/2)*dstep;const key=Math.round(norm(az)*500/kd)*kd%180000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
+  const Qt=Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step))+1)),Qb=Math.max(0,Qt-1);
+  const mb=prefetch(hd,fov,Qb),mt=Qt>Qb?prefetch(hd,fov,Qt):mb;
+  if(mb>0&&mt>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!queue.length&&!active)setTimeout(redrawSoon,500);return}
+  Q=mt===0?Qt:Qb;picVer=O.ver;
+  const C=new Array(cw);let top=-90,inc=0,todo=0;const dstep=fov/cw,kd=Math.max(1,Math.round(dstep*500)),kl=Math.max(1,Math.round(step*500)),t0=performance.now();
+  for(let x=0;x<cw;x++){const az=norm(hd+(x+0.5-cw/2)*dstep);let c=null;
+    if(mt===0){const key=Math.round(az*500/kd)*kd%180000;c=cols.get(Qt*200000+key)||null;if(!c&&(mb>0||performance.now()-t0<28))c=colAt(key,Qt);if(!c)todo++}
+    if(!c){const key=Math.round(az*500/kl)*kl%180000;c=colAt(key,Qb)}
+    C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
+  if(todo)setTimeout(redrawSoon,0);loadUI();
   if(top<-2)top=0.5;
   const ppd=W/fov*S.ex,Y=a=>(H*(W<600?0.42:0.3)+(top-a)*ppd)*dpr;
   for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));const r=lerp(70,163,t),g=lerp(128,194,t),b=lerp(198,228,t);sky[y]=(255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0)}
@@ -306,7 +313,7 @@ function labels(C,Y,top,step){
   fillCal(shown.length?shown:vis.slice(0,30));
 }
 let pend=false;const redrawSoon=()=>{if(pend)return;pend=true;const go=()=>{if(pend){pend=false;draw()}};if(queue.length||active)setTimeout(go,350);else{requestAnimationFrame(go);setTimeout(go,120)}};
-function loadUI(){const n=queue.length+active;let t=netFail?"Keine Geländedaten erreichbar – Internet prüfen":n?`Lade Gelände … (${n})`:"";if(pkState)t=t?t+" · "+pkState:pkState;$("load").textContent=t;$("load").hidden=!t}
+function loadUI(){const n=queue.length+active;let t=netFail?"Keine Geländedaten erreichbar – Internet prüfen":n?(picVer===O.ver?`Lade Details … (${n})`:`Lade Gelände … (${n})`):"";if(pkState)t=t?t+" · "+pkState:pkState;$("load").textContent=t;$("load").hidden=!t}
 
 /* ---------- Bedienung ---------- */
 let calCur="";
