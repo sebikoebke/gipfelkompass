@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gipfelkompass Schwarzwald</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhig, präzise wie eine Orientierungstafel auf dem Gipfel
+   IDEA: die gravierte Panoramatafel am Feldberg, die sich mit dir dreht
+   PICTURE: Horizontstreifen mit Schneesilhouette, rote Peillinie in der Mitte
+   COLOUR and TYPE: Bergblau, Schneeweiß, Signalrot; Archivo breit für Namen
+   LAYOUT: Titel, Panorama, Peilergebnis groß, Bedienung, Liste */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#08131f);--ink:light-dark(#0f2740,#e6eef6);--mut:light-dark(#4d6178,#9fb3c8);--line:light-dark(#d5dee8,#1f3247);--card:light-dark(#f1f5f9,#0f1f30);--red:#e4002b;--sky:#123352;--far:#7fa2c2;--near:#e9f1f8;--gnd:#0a1d2f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Archivo",system-ui,sans-serif;overflow-x:clip}
+.band{padding:14px max(4vw,14px)}
+.wrap{max-width:1100px;margin:0 auto}
+h1{font-size:clamp(24px,5vw,34px);line-height:1.05;margin:0;font-weight:800;font-stretch:115%}
+.sub{color:var(--mut);margin:4px 0 0;font-size:14px}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;justify-content:space-between}
+select,input,button{font:inherit;font-size:16px;color:var(--ink)}
+select,input{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+button.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.fig{position:relative;height:clamp(270px,50vh,440px);background:var(--sky);border-radius:14px;overflow:hidden;touch-action:none;user-select:none}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.hint{position:absolute;left:10px;bottom:30px;color:#cfe0ef;font-size:13px;background:rgba(10,29,47,.7);padding:4px 8px;border-radius:8px;pointer-events:none}
+.res{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:end;padding:14px 0 6px;border-bottom:3px solid var(--ink)}
+.res b{font-size:clamp(28px,7vw,46px);line-height:1.05;font-weight:800;font-stretch:112%;text-wrap:balance}
+.res .meta{color:var(--mut);font-size:15px;grid-column:1/-1}
+.hd{font-size:clamp(28px,7vw,46px);font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.seg{display:flex;gap:0}.row>button:not(.pri),.seg button{padding:10px 12px}.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:10px 0 0 10px}.seg button:last-child{border-radius:0 10px 10px 0}
+.lbl{font-size:13px;color:var(--mut);width:100%;margin-top:6px}
+.status{font-size:14px;color:var(--mut);margin-top:8px;min-height:1.5em}
+details{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:14px;background:var(--card)}
+summary{cursor:pointer;font-weight:700;min-height:28px}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.hid td{color:var(--mut)}
+.note{font-size:13px;color:var(--mut);margin-top:18px}
+@media(max-width:600px){table{font-size:14px}th:nth-child(5),td:nth-child(5){display:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap top">
+  <div><h1>Gipfelkompass</h1><p class="sub">Welcher Alpengipfel liegt in Blickrichtung – vom Schwarzwald aus</p></div>
+  <label style="flex:1 1 220px;max-width:340px"><span class="lbl">Standort</span><select id="vp"></select></label>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+  <div class="fig" id="fig"><svg id="sv" aria-label="Panorama in Blickrichtung"></svg><div class="hint" id="hint">Zum Drehen wischen</div></div>
+
+  <div class="res" aria-live="polite">
+    <b id="rName">–</b><span class="hd" id="rHd">180,0°</span>
+    <span class="meta" id="rMeta"></span>
+  </div>
+
+  <div class="row">
+    <button class="pri" id="btnC">Kompass starten</button>
+  </div>
+  <div class="row">
+    <div class="seg" role="group" aria-label="Zoom">
+      <button data-f="4">4°</button><button data-f="10">10°</button><button data-f="25">25°</button><button data-f="60">60°</button>
+    </div>
+    <button id="bL" aria-label="Ein halbes Grad nach links">−½°</button><button id="bR" aria-label="Ein halbes Grad nach rechts">+½°</button>
+  </div>
+  <div class="status" id="st"></div>
+
+  <details id="cal"><summary>Kompass kalibrieren</summary>
+    <p style="margin:8px 0;font-size:15px">Handykompasse liegen oft 5–10° daneben. Wähle einen Gipfel, den du sicher erkennst (z. B. Eiger), richte das Handy genau darauf und tippe auf „Übernehmen“.</p>
+    <div class="row" style="margin-top:4px"><select id="calP" style="flex:1 1 180px"></select><button class="pri" id="btnCal">Übernehmen</button><button id="btnCalR">Zurücksetzen</button></div>
+    <div class="status" id="calSt"></div>
+  </details>
+
+  <details><summary>Eigener Standort</summary>
+    <div class="row"><button id="btnGps">GPS-Position verwenden</button>
+    <label>Augenhöhe (m ü. M.) <input id="alt" type="number" inputmode="numeric" style="width:7em"></label></div>
+    <div class="status" id="gpsSt"></div>
+  </details>
+
+  <table><thead><tr><th>Gipfel im Bild</th><th style="text-align:right">Richtung</th><th style="text-align:right">Entfernung</th><th style="text-align:right">Höhe</th><th>Sicht</th></tr></thead><tbody id="tb"></tbody></table>
+
+  <p class="note">Berechnet mit Erdkrümmung und normaler Lichtbrechung (k = 0,13), Höhe vertikal stark überhöht. Ohne Geländemodell: Die Silhouette ist aus den Gipfeln geschätzt, „verdeckt?“ ist eine Näherung. Gipfelkoordinaten auf etwa 100–300 m genau. Magnetische Missweisung (+3,4°) ist eingerechnet.</p>
+</div></main>
+
+<script>
+{
+const PEAKS=[
+["Mont Blanc",45.8326,6.8652,4806],["Grandes Jorasses",45.8689,6.9877,4208],["Aiguille Verte",45.9347,6.9706,4122],["Dents du Midi",46.1608,6.9231,3257],["Grand Combin",45.9375,7.2992,4314],["Les Diablerets",46.3040,7.1900,3210],["Wildhorn",46.3620,7.3615,3248],["Wildstrubel",46.4000,7.5300,3244],["Dent Blanche",46.0340,7.6120,4357],["Matterhorn",45.9764,7.6586,4478],["Weisshorn",46.1013,7.7161,4506],["Balmhorn",46.4248,7.6919,3698],["Doldenhorn",46.4686,7.7290,3638],["Blüemlisalp",46.4953,7.7708,3661],["Tschingelhorn",46.5040,7.8470,3562],["Bietschhorn",46.3919,7.8510,3934],["Lauterbrunnen Breithorn",46.4966,7.8775,3780],["Dom",46.0939,7.8585,4545],["Täschhorn",46.0828,7.8569,4491],["Nadelhorn",46.1089,7.8650,4327],["Monte Rosa",45.9369,7.8668,4634],["Weissmies",46.1275,8.0122,4017],["Lagginhorn",46.1569,8.0039,4010],["Fletschhorn",46.1689,8.0029,3985],["Monte Leone",46.2489,8.1103,3553],["Ebnefluh",46.5110,7.9270,3962],["Gletscherhorn",46.5205,7.9367,3983],["Jungfrau",46.5368,7.9625,4158],["Aletschhorn",46.4655,7.9933,4193],["Mönch",46.5585,7.9973,4107],["Eiger",46.5776,8.0053,3967],["Trugberg",46.5310,8.0230,3933],["Klein Fiescherhorn",46.5600,8.0450,3895],["Gross Fiescherhorn",46.5508,8.0614,4049],["Gross Wannenhorn",46.4950,8.0850,3906],["Gross Grünhorn",46.5428,8.0886,4044],["Finsteraarhorn",46.5372,8.1261,4274],["Schreckhorn",46.5895,8.1183,4078],["Lauteraarhorn",46.5832,8.1272,4042],["Wetterhorn",46.6365,8.1164,3692],["Oberaarhorn",46.5300,8.2050,3631],["Galenstock",46.6114,8.4167,3586],["Dammastock",46.6440,8.4220,3630],["Sustenhorn",46.6987,8.4566,3503],["Titlis",46.7720,8.4373,3238],["Gross Spannort",46.7953,8.4650,3198],["Uri-Rotstock",46.8636,8.5426,2928],["Pilatus",46.9790,8.2550,2128],["Rigi",47.0567,8.4850,1798],["Grosser Mythen",47.0270,8.6930,1898],["Oberalpstock",46.6806,8.7720,3328],["Gross Windgällen",46.8205,8.7280,3187],["Clariden",46.8406,8.8630,3267],["Tödi",46.8114,8.9149,3614],["Glärnisch",46.9938,8.9921,2914],["Hausstock",46.8780,9.0850,3158],["Piz Sardona",46.9170,9.2550,3056],["Ringelspitz",46.8890,9.3340,3247],["Alvier",47.1140,9.4290,2343],["Säntis",47.2494,9.3433,2502],["Altmann",47.2400,9.3780,2435],["Schesaplana",47.0550,9.7080,2964],["Zimba",47.0700,9.8270,2643],["Piz Bernina",46.3825,9.9081,4049],["Rote Wand",47.2140,10.0230,2704],["Piz Buin",46.8440,10.1190,3312],["Hoher Ifen",47.3537,10.1060,2230],["Fluchthorn",46.8930,10.2290,3399],["Mädelegabel",47.3017,10.3067,2645],["Hoher Riffler",47.1440,10.3620,3168],["Hochvogel",47.3803,10.4364,2592],["Zugspitze",47.4211,10.9853,2962],["Alpspitze",47.4153,11.0435,2628]];
+const VIEWS=[["Feldberg (Höchsten, Wetterwarte)",47.8742,8.0040,1495],["Feldbergturm (Seebuck)",47.8660,8.0180,1490],["Herzogenhorn",47.8337,8.0335,1417],["Belchen",47.8228,7.8336,1416],["Schauinsland",47.9110,7.8980,1286],["Blauen",47.7780,7.6730,1167],["Kandel",48.0630,8.0130,1243]];
+const DECL=3.4,K=0.13,R=6371000,G=0.45;
+const $=id=>document.getElementById(id);
+const sv=$("fig").querySelector("svg"),fig=$("fig");
+const store={get(k,d){try{const v=localStorage.getItem("gk_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("gk_"+k,JSON.stringify(v))}catch(e){}}};
+const S={vi:store.get("vi",0),obs:null,hd:store.get("hd",180),fov:store.get("fov",10),off:store.get("off",0),live:false,raw:null,sx:null,sy:null,list:[]};
+const fmt=(v,d=1)=>v.toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d});
+const norm=a=>((a%360)+360)%360, wrap=a=>((a+540)%360)-180;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CARD=["N","NNO","NO","ONO","O","OSO","SO","SSO","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const card=a=>CARD[Math.round(norm(a)/22.5)%16];
+
+function inverse(lat1,lon1,lat2,lon2){
+  const a=6378137,f=1/298.257223563,b=a*(1-f),rd=Math.PI/180;
+  const L=(lon2-lon1)*rd,U1=Math.atan((1-f)*Math.tan(lat1*rd)),U2=Math.atan((1-f)*Math.tan(lat2*rd));
+  const sU1=Math.sin(U1),cU1=Math.cos(U1),sU2=Math.sin(U2),cU2=Math.cos(U2);
+  let l=L,lp,sS,cS,sg,sA,c2A,c2M,i=0;
+  do{const sl=Math.sin(l),cl=Math.cos(l);
+    sS=Math.sqrt((cU2*sl)**2+(cU1*sU2-sU1*cU2*cl)**2);cS=sU1*sU2+cU1*cU2*cl;sg=Math.atan2(sS,cS);
+    sA=cU1*cU2*sl/sS;c2A=1-sA*sA;c2M=c2A?cS-2*sU1*sU2/c2A:0;
+    const C=f/16*c2A*(4+f*(4-3*c2A));lp=l;l=L+(1-C)*f*sA*(sg+C*sS*(c2M+C*cS*(-1+2*c2M*c2M)));
+  }while(Math.abs(l-lp)>1e-12&&++i<200);
+  const u2=c2A*(a*a-b*b)/(b*b),A=1+u2/16384*(4096+u2*(-768+u2*(320-175*u2))),B=u2/1024*(256+u2*(-128+u2*(74-47*u2)));
+  const dS=B*sS*(c2M+B/4*(cS*(-1+2*c2M*c2M)-B/6*c2M*(-3+4*sS*sS)*(-3+4*c2M*c2M)));
+  const az=Math.atan2(cU2*Math.sin(l),cU1*sU2-sU1*cU2*Math.cos(l))/rd;
+  return {s:b*A*(sg-dS),az:norm(az)};
+}
+
+function compute(){
+  const o=S.obs;
+  S.list=PEAKS.map(([n,la,lo,h])=>{const g=inverse(o.lat,o.lon,la,lo);const d=g.s;
+    const el=Math.atan((h-o.h-d*d/(2*R)*(1-K))/d)*180/Math.PI;return {n,h,az:g.az,d,el}}).filter(p=>p.d<320000);
+  for(const p of S.list){p.vis=!S.list.some(q=>q!==p&&q.d<p.d-3000&&q.el-G*Math.abs(wrap(q.az-p.az))>p.el+0.005)}
+  fillCal();
+}
+
+
+function draw(){
+  const W=sv.clientWidth,H=sv.clientHeight;if(!W||!S.obs)return;
+  const fov=S.fov,ppd=W/fov,hd=S.hd,X=az=>W/2+wrap(az-hd)*ppd;
+  const near=S.list.filter(p=>Math.abs(wrap(p.az-hd))<fov/2+6);
+  const inView=near.filter(p=>Math.abs(wrap(p.az-hd))<=fov/2+0.3);
+  const yB=H-26,top=30;
+  const vis=inView.filter(p=>p.vis),visN=near.filter(p=>p.vis);
+  let eMax=Math.max(0.1,...inView.map(p=>p.el))+0.03,eLow=vis.length?Math.min(...vis.map(p=>p.el)):-0.5,eMin=Math.min(-0.2,eLow)-0.14;
+  if(!inView.length){eMax=0.5;eMin=-0.6}
+  const top2=top+Math.min(110,H*0.28),Y=e=>yB-(e-eMin)/(eMax-eMin)*(yB-top2),yF=Y(eMin+0.06);
+  const pts=visN.map(p=>({p,x:X(p.az),y:Y(p.el)}));
+  let sl=0.5;for(const a of pts)for(const b of pts){const dx=Math.abs(a.x-b.x);if(dx>1&&a.y>b.y)sl=Math.max(sl,(a.y-b.y+5)/dx)}
+  sl=Math.min(sl,8);
+  const poly=(set,fill)=>{if(!set.length)return"";let d=`M0 ${yB}`;
+    for(let x=0;x<=W;x+=2){let y=yF;for(const q of set){const v=q.y+sl*Math.abs(x-q.x);if(v<y)y=v}d+=`L${x} ${y.toFixed(1)}`}return `<path d="${d}L${W} ${yB}Z" fill="${fill}"/>`};
+  let o=`<rect x="0" y="${yB}" width="${W}" height="${H-yB}" fill="#0a1d2f"/>`;
+  o+=poly(pts.filter(q=>q.p.d>=175000),"#7fa2c2")+poly(pts.filter(q=>q.p.d<175000),"#e9f1f8")+`<rect x="0" y="${yF}" width="${W}" height="${yB-yF}" fill="#2b5577"/>`;
+  const step=fov<=5?0.5:fov<=12?1:fov<=30?5:10;
+  for(let a=Math.ceil((hd-fov/2)/step)*step;a<=hd+fov/2;a+=step){const x=X(a);if(x<16||x>W-16)continue;const na=norm(a);
+    o+=`<line x1="${x}" y1="${yB}" x2="${x}" y2="${yB+6}" stroke="#9fb7cc"/><text x="${x}" y="${H-7}" fill="#cfe0ef" font-size="12" text-anchor="middle">${fmt(na,step<1?1:0)}°${na%45===0?" "+card(na):""}</text>`}
+  o+=`<line x1="${W/2}" y1="18" x2="${W/2}" y2="${yB}" stroke="#e4002b" stroke-width="2"/>`;
+  const inPts=pts.filter(q=>Math.abs(wrap(q.p.az-hd))<=fov/2+0.3);
+  const boxes=inPts.map(q=>({a:q.x-5,b:q.x+5,t:q.y-5,u:q.y+5})),leads=[],ov=(r,q)=>r.a<q.b&&r.b>q.a&&r.t<q.u&&r.u>q.t;
+  const cr=(a,b)=>{const d=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);const A=[a[0],a[1]],B=[a[2],a[3]],C=[b[0],b[1]],D=[b[2],b[3]];return d(A,B,C)*d(A,B,D)<0&&d(C,D,A)*d(C,D,B)<0};
+  const segHit=(x1,y1,x2,y2,k)=>{for(let i=0;i<=12;i++){const x=x1+(x2-x1)*i/12,y=y1+(y2-y1)*i/12;if(x>k.a&&x<k.b&&y>k.t&&y<k.u)return true}return false};
+  for(const q of inPts.slice().sort((m,n)=>m.y-n.y)){
+    const w=q.p.n.length*6.8+6,st=w/2+8;let done=false;
+    for(let r=0;r<9&&!done;r++){const by=q.y-9-r*17;if(by<14)break;
+      for(const dx of r?[0,-st,st]:[0]){const lx=q.x+dx,a=lx-w/2,b=lx+w/2;if(a<2||b>W-2)continue;
+        const box={a:a-3,b:b+3,t:by-12,u:by+3};
+        if(boxes.some(k=>ov(box,k)||(r&&segHit(lx,by+4,q.x,q.y-6,k)))||leads.some(l=>ov(box,{a:Math.min(l[0],l[2]),b:Math.max(l[0],l[2]),t:Math.min(l[1],l[3]),u:Math.max(l[1],l[3])})&&segHit(l[0],l[1],l[2],l[3],box))||(r&&leads.some(l=>cr(l,[lx,by+4,q.x,q.y-6]))))continue;
+        boxes.push(box);if(r)leads.push([lx,by+4,q.x,q.y-6]);
+        o+=(r?`<line x1="${lx}" y1="${by+4}" x2="${q.x}" y2="${q.y-6}" stroke="rgba(255,255,255,.6)"/>`:"")+`<text x="${lx}" y="${by}" fill="#fff" stroke="#123352" stroke-width="3" paint-order="stroke" font-size="12.5" font-weight="600" text-anchor="middle">${esc(q.p.n)}</text>`;done=true;break}}}
+  for(const q of pts)if(Math.abs(wrap(q.p.az-hd))<=fov/2+0.3)o+=`<circle cx="${q.x}" cy="${q.y}" r="3" fill="#e4002b" stroke="#fff" stroke-width="1"/>`;
+  sv.innerHTML=o;
+  const tol=Math.max(0.35,fov/20);let best=null;
+  for(const p of inView){if(!p.vis)continue;const dd=Math.abs(wrap(p.az-hd));if(dd<=tol&&(!best||dd<Math.abs(wrap(best.az-hd))))best=p}
+  $("rHd").textContent=fmt(norm(hd))+"°";
+  $("rName").textContent=best?best.n:"Kein Gipfel genau in Blickrichtung";
+  $("rMeta").textContent=best?`${best.h.toLocaleString("de-DE")} m · ${fmt(best.d/1000,0)} km entfernt · liegt bei ${fmt(best.az)}° ${card(best.az)}`+(Math.abs(wrap(best.az-hd))>0.1?` (${fmt(Math.abs(wrap(best.az-hd)))}° ${wrap(best.az-hd)<0?"links":"rechts"})`:""):`Blickrichtung ${card(hd)}`;
+  $("tb").innerHTML=inView.sort((a,b)=>wrap(a.az-hd)-wrap(b.az-hd)).map(p=>`<tr class="${p.vis?"":"hid"}"><td>${esc(p.n)}</td><td class="n">${fmt(p.az)}°</td><td class="n">${fmt(p.d/1000,0)} km</td><td class="n">${p.h.toLocaleString("de-DE")} m</td><td>${p.vis?"frei":"verdeckt?"}</td></tr>`).join("")||`<tr><td colspan="5">In dieser Richtung liegen keine Alpengipfel. Dreh Richtung Süden (150–200°).</td></tr>`;
+}
+let raf=0;const req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw()})};
+
+function setView(i){S.vi=i;const v=VIEWS[i];S.obs={lat:v[1],lon:v[2],h:v[3]};$("alt").value=v[3];store.set("vi",i);compute();req()}
+function fillCal(){const sel=$("calP"),cur=sel.value||"Eiger";sel.innerHTML=S.list.filter(p=>p.vis).sort((a,b)=>a.az-b.az).map(p=>`<option${p.n===cur?" selected":""}>${esc(p.n)}</option>`).join("")}
+function setFov(f){S.fov=f;store.set("fov",f);document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.f===f));req()}
+
+$("vp").innerHTML=VIEWS.map((v,i)=>`<option value="${i}">${esc(v[0])}</option>`).join("");
+$("vp").value=S.vi;$("vp").onchange=e=>setView(+e.target.value);
+document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>setFov(+b.dataset.f));
+const nudge=d=>{if(S.live){S.off+=d;store.set("off",S.off);calText()}else{S.hd=norm(S.hd+d);store.set("hd",S.hd)}req()};
+$("bL").onclick=()=>nudge(-0.5);$("bR").onclick=()=>nudge(0.5);
+addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;if(e.key==="ArrowLeft")nudge(-0.5);if(e.key==="ArrowRight")nudge(0.5)});
+$("alt").onchange=e=>{const v=parseFloat(e.target.value);if(isFinite(v)){S.obs.h=v;compute();req()}};
+
+let drag=null;
+fig.addEventListener("pointerdown",e=>{if(S.live)return;drag={x:e.clientX,hd:S.hd};fig.setPointerCapture(e.pointerId)});
+fig.addEventListener("pointermove",e=>{if(!drag)return;S.hd=norm(drag.hd-(e.clientX-drag.x)/(sv.clientWidth/S.fov));req()});
+const endDrag=()=>{if(drag){drag=null;store.set("hd",S.hd)}};
+fig.addEventListener("pointerup",endDrag);fig.addEventListener("pointercancel",endDrag);
+
+function rawHeading(e){
+  if(e.webkitCompassHeading!=null&&!isNaN(e.webkitCompassHeading)){const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;return norm(e.webkitCompassHeading+so)}
+  if(e.alpha==null||!(e.absolute||e.type==="deviceorientationabsolute"))return null;
+  const r=Math.PI/180,x=(e.beta||0)*r,y=(e.gamma||0)*r,z=e.alpha*r;
+  const cX=Math.cos(x),cY=Math.cos(y),cZ=Math.cos(z),sX=Math.sin(x),sY=Math.sin(y),sZ=Math.sin(z);
+  const Vx=-cZ*sY-sZ*sX*cY,Vy=-sZ*sY+cZ*sX*cY;return norm(Math.atan2(Vx,Vy)/r);
+}
+function onOri(e){const h=rawHeading(e);if(h==null)return;
+  const a=h*Math.PI/180;S.sx=S.sx==null?Math.cos(a):S.sx*0.85+Math.cos(a)*0.15;S.sy=S.sy==null?Math.sin(a):S.sy*0.85+Math.sin(a)*0.15;
+  S.raw=norm(Math.atan2(S.sy,S.sx)*180/Math.PI);
+  if(!S.live){S.live=true;$("btnC").textContent="Kompass stoppen";$("hint").hidden=true;$("st").textContent="Kompass läuft – Handy aufrecht Richtung Alpen halten."}
+  S.hd=norm(S.raw+DECL+S.off);req()}
+let evName=null,watch=0;
+async function startC(){
+  if(S.live||evName){stopC();return}
+  if(!window.DeviceOrientationEvent){$("st").textContent="Dieses Gerät meldet keinen Kompass. Zum Drehen über das Panorama wischen.";return}
+  try{if(typeof DeviceOrientationEvent.requestPermission==="function"){const r=await DeviceOrientationEvent.requestPermission();if(r!=="granted")throw new Error("denied")}}
+  catch(err){$("st").textContent="Kompass nicht erlaubt. In der Claude-Vorschau ist er gesperrt – als eigene Seite (HTTPS) öffnen. Bis dahin: wischen.";return}
+  evName="ondeviceorientationabsolute" in window?"deviceorientationabsolute":"deviceorientation";
+  addEventListener(evName,onOri);$("st").textContent="Warte auf Kompassdaten …";
+  watch=setTimeout(()=>{if(!S.live){stopC();$("st").textContent="Keine Kompassdaten. In der Claude-Vorschau ist der Kompass gesperrt – als eigene Seite (HTTPS) öffnen. Bis dahin: wischen."}},2500);
+}
+function stopC(){if(evName)removeEventListener(evName,onOri);evName=null;clearTimeout(watch);S.live=false;S.sx=S.sy=null;$("btnC").textContent="Kompass starten";$("hint").hidden=false;store.set("hd",S.hd);$("st").textContent="Manuell: über das Panorama wischen."}
+$("btnC").onclick=startC;
+
+const calText=()=>{$("calSt").textContent=`Aktuelle Korrektur: ${S.off>=0?"+":""}${fmt(S.off)}°`};
+$("btnCal").onclick=()=>{const p=S.list.find(q=>q.n===$("calP").value);if(!p)return;
+  if(!S.live||S.raw==null){$("calSt").textContent="Erst den Kompass starten, dann auf den Gipfel zielen.";return}
+  S.off=wrap(p.az-(S.raw+DECL));store.set("off",S.off);calText();req()};
+$("btnCalR").onclick=()=>{S.off=0;store.set("off",0);calText();req()};
+
+$("btnGps").onclick=()=>{if(!navigator.geolocation){$("gpsSt").textContent="Kein GPS verfügbar.";return}
+  $("gpsSt").textContent="Suche Position …";
+  navigator.geolocation.getCurrentPosition(pos=>{const c=pos.coords;S.obs={lat:c.latitude,lon:c.longitude,h:c.altitude!=null?c.altitude+1.7:parseFloat($("alt").value)||1000};
+    $("alt").value=Math.round(S.obs.h);$("gpsSt").textContent=`Position ${fmt(c.latitude,4)}° N, ${fmt(c.longitude,4)}° O`+(c.altitude!=null?"":" – Höhe bitte prüfen");compute();req()},
+  ()=>{$("gpsSt").textContent="Standort nicht freigegeben. In der Claude-Vorschau ist GPS gesperrt – Standort aus der Liste wählen."},{enableHighAccuracy:true,timeout:15000})};
+
+const ro=new ResizeObserver(req);ro.observe(sv);
+setFov(S.fov);calText();setView(S.vi);$("st").textContent="Manuell: über das Panorama wischen oder Kompass starten.";
+}
+</script>
+</body>
+</html>
