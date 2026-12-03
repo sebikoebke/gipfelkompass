@@ -31,6 +31,9 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .fig{position:relative;height:clamp(300px,56vh,520px);background:#cfe0ee;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.dialw{display:flex;justify-content:center;margin-top:12px}
+#dial{width:136px;height:136px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#dial:active{cursor:grabbing}
 .hint{position:absolute;left:10px;bottom:10px;color:#fff;font-size:13px;background:rgba(10,29,47,.65);padding:4px 8px;border-radius:8px;pointer-events:none}
 .zl{position:absolute;left:10px;top:10px;color:#fff;font-size:13px;background:rgba(10,29,47,.65);padding:4px 8px;border-radius:8px;pointer-events:none;font-variant-numeric:tabular-nums}
 .load{position:absolute;right:10px;top:10px;max-width:calc(100% - 165px);text-align:right;color:#fff;font-size:13px;background:rgba(10,29,47,.75);padding:4px 8px;border-radius:8px;pointer-events:none}
@@ -69,6 +72,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 <main class="band" style="padding-top:0"><div class="wrap">
   <div class="fig" id="fig"><canvas id="cv"></canvas><svg id="sv" aria-label="Panorama in Blickrichtung"></svg><div class="hint" id="hint">Wischen zum Drehen · zwei Finger zum Zoomen</div><div class="zl" id="zl"></div><div class="load" id="load" hidden></div></div>
+  <div class="dialw"><svg id="dial" viewBox="0 0 132 132" role="img" aria-label="Drehscheibe: im Kreis ziehen, um die Blickrichtung zu drehen"></svg></div>
 
   <div class="res" aria-live="polite">
     <b id="rName">–</b><span class="hd" id="rHd">180,0°</span>
@@ -105,10 +109,15 @@ const CARD=["N","NNO","NO","ONO","O","OSO","SO","SSO","S","SSW","SW","WSW","W","
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Höhenmodell (Terrarium-Kacheln) ---------- */
-const tiles=new Map(),queue=[];let active=0,nOk=0,nErr=0,netFail=false;
+const tiles=new Map(),queue=[],bgq=[],fly=new Map();let active=0,nOk=0,nErr=0,netFail=false,bgMode=false;
 const tc=document.createElement("canvas");tc.width=tc.height=256;const tx=tc.getContext("2d",{willReadFrequently:true});
-function want(key){if(tiles.has(key))return;tiles.set(key,null);queue.push(key);pump()}
-function pump(){while(active<12&&queue.length){const k=queue.shift();active++;loadTile(k).finally(()=>{active--;pump();loadUI();redrawSoon()})}}
+function want(key,bg){const t=tiles.get(key);if(t!==undefined&&t!==null)return;if(t===undefined)tiles.set(key,null);
+  if(fly.has(key)){if(!bg)fly.set(key,false);return}
+  if(bg){if(!bgq.includes(key)&&!queue.includes(key))bgq.push(key)}else if(!queue.includes(key)){queue.push(key);const i=bgq.indexOf(key);if(i>=0)bgq.splice(i,1)}
+  pump()}
+const urgent=()=>{let n=queue.length;for(const b of fly.values())if(!b)n++;return n};
+function pump(){while(active<12&&(queue.length||bgq.length)){const bg=!queue.length,k=(bg?bgq:queue).shift();if(fly.has(k)||tiles.get(k)!==null)continue;fly.set(k,bg);active++;
+  loadTile(k).finally(()=>{const wb=fly.get(k);fly.delete(k);active--;pump();loadUI();if(wb)warm();else redrawSoon()})}}
 async function loadTile(key,tries=0){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);
   const hs=[...key].reduce((s,c)=>s+c.charCodeAt(0),0)&1?"https://elevation-tiles-prod.s3.amazonaws.com/terrarium/":"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
@@ -121,13 +130,13 @@ let miss=false;
 function elev(lat,lon,z,mx){
   const n=1<<z,xf=(lon+180)/360*n,s=Math.sin(lat*RAD),yf=(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n;
   const tX=Math.floor(xf),tY=Math.floor(yf),key=z+"/"+tX+"/"+tY,t=tiles.get(key);
-  if(t===undefined){want(key);miss=true;return 0}if(t===null){miss=true;return 0}if(t==="err")return 0;
+  if(t===undefined){want(key,bgMode);miss=true;return 0}if(t===null){miss=true;return 0}if(t==="err")return 0;
   let px=(xf-tX)*256-0.5,py=(yf-tY)*256-0.5;if(px<0)px=0;if(py<0)py=0;if(px>254.999)px=254.999;if(py>254.999)py=254.999;
   const ix=px|0,iy=py|0,fx=px-ix,fy=py-iy,i=iy*256+ix;
   if(mx)return Math.max(t[i],t[i+1],t[i+256],t[i+257]);
   return (t[i]*(1-fx)+t[i+1]*fx)*(1-fy)+(t[i+256]*(1-fx)+t[i+257]*fx)*fy;
 }
-let Q=0,picVer=-1;const zf=(d,q=Q)=>Math.min(13,(d<25000?11:d<210000?10:9)+q);const pxm=z=>156543*O.cp/(1<<z);
+let Q=0,picVer=-1;const zf=(d,q=Q)=>Math.min(13,Math.max(8,(d<25000?11:d<210000?10:9)+q));const pxm=z=>156543*O.cp/(1<<z);
 async function demAt(lat,lon){for(let i=0;i<80;i++){miss=false;const h=elev(lat,lon,12);if(!miss)return h;if(netFail)return null;await sleep(150)}return null}
 
 /* ---------- Standort ---------- */
@@ -143,20 +152,20 @@ function column(az,q){
   while(d<DMAX){
     const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=sp*cd+cp*sd*ct;
     const lat=Math.asin(sp2),lon=l1+Math.atan2(st*sd*cp,cd-sp*sp2);
-    const z=zf(d,q),h=elev(lat/RAD,lon/RAD,z,d>40000&&!q);
+    const z=zf(d,q),h=elev(lat/RAD,lon/RAD,z,d>40000&&q<=0);
     const a=Math.atan((h-O.h-d*d*c)/d)/RAD;
     if(a>maxA){out.push(maxA,a,d,h,prevVis?0:1);maxA=a;prevVis=true}else prevVis=false;
-    d+=Math.max(d<2000?8:0,Math.min(d*0.004,pxm(z)*(q?1.6:2)));
+    d+=Math.max(d<2000?8:0,Math.min(d*0.004,pxm(z)*(q>0?1.6:2)));
   }
   return {p:new Float32Array(out),top:maxA,ok:!miss};
 }
-function prefetch(hd,fov,q){
+function prefetch(hd,fov,q,bg,chk){
   let miss2=0;const a0=hd-fov/2-0.5,a1=hd+fov/2+0.5,st=Math.min(0.5,fov/12);
   for(let az=a0;az<=a1+1e-9;az+=st){const th=az*RAD,sn=Math.sin(th),cs=Math.cos(th);
     for(let d=25;d<DMAX;d+=Math.max(500,d*0.02)){const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=O.sp*cd+O.cp*sd*cs;
       const lat=Math.asin(sp2)/RAD,lon=(O.lon*RAD+Math.atan2(sn*sd*O.cp,cd-O.sp*sp2))/RAD,z=zf(d,q),n=1<<z;
       const s=Math.sin(lat*RAD),k=z+"/"+Math.floor((lon+180)/360*n)+"/"+Math.floor((0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n);
-      const t=tiles.get(k);if(t===undefined){want(k);miss2++}else if(t===null)miss2++}}
+      const t=tiles.get(k);if(t===undefined){if(!chk)want(k,bg);miss2++}else if(t===null){if(!bg&&!chk)want(k);miss2++}}}
   return miss2;
 }
 function colAt(key,q){const k=q*200000+key;let c=cols.get(k);if(c)return c;c=column(key/500,q);if(c.ok){if(cols.size>9000)cols.clear();cols.set(k,c)}return c}
@@ -234,18 +243,19 @@ let W=0,H=0,dpr=1,img=null,buf=null,vis=[];
 function resize(){W=fig.clientWidth;H=fig.clientHeight;if(!W||!H)return;dpr=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);img=ctx.createImageData(cv.width,cv.height);buf=new Uint32Array(img.data.buffer);redrawSoon()}
 const sky=[];
 function draw(){
+  $("rose")?.setAttribute("transform",`rotate(${(-S.hd).toFixed(2)} 66 66)`);
   if(!W||!O.ver)return;
   const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*500)),hd=S.hd,cw=cv.width,ch=cv.height;
-  const Qt=Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step))+1)),Qb=Math.max(0,Qt-1);
-  const mb=prefetch(hd,fov,Qb),mt=Qt>Qb?prefetch(hd,fov,Qt):mb;
-  if(mb>0&&mt>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!queue.length&&!active)setTimeout(redrawSoon,500);return}
-  Q=mt===0?Qt:Qb;picVer=O.ver;
+  const Qt=qLevel(step),Qb=Qt-1;
+  const mb=prefetch(hd,fov,Qb),mt=prefetch(hd,fov,Qt),m2=mb>0?prefetch(hd,fov,-2,false,true):0,Ql=mb===0?Qb:(m2===0?-2:null);
+  if(mt>0&&Ql==null){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!urgent())setTimeout(redrawSoon,500);return}
+  Q=mt===0?Qt:Ql;picVer=O.ver;
   const C=new Array(cw);let top=-90,inc=0,todo=0;const dstep=fov/cw,kd=Math.max(1,Math.round(dstep*500)),kl=Math.max(1,Math.round(step*500)),t0=performance.now();
   for(let x=0;x<cw;x++){const az=norm(hd+(x+0.5-cw/2)*dstep);let c=null;
-    if(mt===0){const key=Math.round(az*500/kd)*kd%180000;c=cols.get(Qt*200000+key)||null;if(!c&&(mb>0||performance.now()-t0<28))c=colAt(key,Qt);if(!c)todo++}
-    if(!c){const key=Math.round(az*500/kl)*kl%180000;c=colAt(key,Qb)}
+    if(mt===0){const key=Math.round(az*500/kd)*kd%180000;c=cols.get(Qt*200000+key)||null;if(!c&&(Ql==null||performance.now()-t0<28))c=colAt(key,Qt);if(!c)todo++}
+    if(!c){const key=Math.round(az*500/kl)*kl%180000;c=colAt(key,Ql)}
     C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
-  if(todo)setTimeout(redrawSoon,0);loadUI();
+  if(todo)setTimeout(redrawSoon,0);loadUI();if(!todo&&!inc&&mt===0)bgLoad(hd,fov,Qb,Qt);
   if(top<-2)top=0.5;
   const ppd=W/fov*S.ex,Y=a=>(H*(W<600?0.42:0.3)+(top-a)*ppd)*dpr;
   for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));const r=lerp(70,163,t),g=lerp(128,194,t),b=lerp(198,228,t);sky[y]=(255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0)}
@@ -265,7 +275,7 @@ function draw(){
   }
   ctx.putImageData(img,0,0);
   labels(C,Y,top,step);
-  $("load").hidden=!(inc||active||queue.length||pkState);
+  loadUI();
 }
 function occl(c,dLim){const p=c.p;let best=-90;for(let i=0;i<p.length;i+=5){if(p[i+2]>=dLim)break;best=p[i+1]}return best}
 function labels(C,Y,top,step){
@@ -312,8 +322,14 @@ function labels(C,Y,top,step){
   $("tb").innerHTML=list.map(q=>`<tr><td>${esc(q.p.n)}</td><td class="n">${fmt(q.p.az)}°</td><td class="n">${fmt(q.p.d/1000,q.p.d<10000?1:0)} km</td><td class="n">${Math.round(q.e).toLocaleString("de-DE")} m</td></tr>`).join("")||`<tr><td colspan="4">${PK.length?"Kein benannter Gipfel in diesem Ausschnitt sichtbar.":"Gipfel werden geladen …"}</td></tr>`;
   fillCal(shown.length?shown:vis.slice(0,30));
 }
-let pend=false;const redrawSoon=()=>{if(pend)return;pend=true;const go=()=>{if(pend){pend=false;draw()}};if(queue.length||active)setTimeout(go,350);else{requestAnimationFrame(go);setTimeout(go,120)}};
-function loadUI(){const n=queue.length+active;let t=netFail?"Keine Geländedaten erreichbar – Internet prüfen":n?(picVer===O.ver?`Lade Details … (${n})`:`Lade Gelände … (${n})`):"";if(pkState)t=t?t+" · "+pkState:pkState;$("load").textContent=t;$("load").hidden=!t}
+const qLevel=step=>Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step)+0.3)));
+let bgKey="",bgAll=-1,warmT=0;
+function bgLoad(hd,fov,qb,qt){const k=[O.ver,Math.round(hd/8),Math.round(fov*10),qt].join();if(k===bgKey)return;bgKey=k;
+  prefetch(hd,fov+90,qb,true);prefetch(hd,fov*1.6,qt,true);if(bgAll!==O.ver){bgAll=O.ver;prefetch(0,360,-2,true)}warm()}
+function warm(){clearTimeout(warmT);warmT=setTimeout(()=>{if(urgent()||!W||!O.ver)return;const t0=performance.now(),fov=S.fov,hd=S.hd,step=fov/W,kl=Math.max(1,Math.round(step*500)),qb=qLevel(step)-1,span=fov/2+45;
+  bgMode=true;try{for(let k=1;k*step<=span;k++)for(const s of [1,-1]){const key=Math.round(norm(hd+s*k*step)*500/kl)*kl%180000;if(cols.has(qb*200000+key))continue;if(performance.now()-t0>12){warm();return}colAt(key,qb)}}finally{bgMode=false}},80)}
+let pend=false;const redrawSoon=()=>{if(pend)return;pend=true;const go=()=>{if(pend){pend=false;draw()}};if(urgent())setTimeout(go,350);else{requestAnimationFrame(go);setTimeout(go,120)}};
+function loadUI(){const n=urgent();let t=netFail?"Keine Geländedaten erreichbar – Internet prüfen":n?(picVer===O.ver?`Lade Details … (${n})`:`Lade Gelände … (${n})`):"";if(pkState)t=t?t+" · "+pkState:pkState;$("load").textContent=t;$("load").hidden=!t}
 
 /* ---------- Bedienung ---------- */
 let calCur="";
@@ -412,6 +428,14 @@ $("btnGps").onclick=()=>{if(!navigator.geolocation){$("st").textContent="Dieses 
       if(p&&locName==="Aktueller Standort"){locName="Aktueller Standort · "+(p.name||p.city||p.district||"");$("q").value=locName}}catch(e){}},
   ()=>{$("st").textContent="Standort nicht freigegeben – in den Einstellungen für Safari erlauben oder oben einen Ort suchen."},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})};
 
+(()=>{let s=`<circle cx="66" cy="66" r="64" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/><g id="rose">`;
+  for(let a=0;a<360;a+=5){const L=a%45===0?10:a%15===0?6:3,r1=61,r2=r1-L,sn=Math.sin(a*RAD),cs=Math.cos(a*RAD);s+=`<line x1="${(66+r1*sn).toFixed(1)}" y1="${(66-r1*cs).toFixed(1)}" x2="${(66+r2*sn).toFixed(1)}" y2="${(66-r2*cs).toFixed(1)}" stroke="var(--mut)" stroke-width="${a%45?1:1.8}"/>`}
+  CARD.forEach((c,i)=>{if(i%2)return;const a=i*22.5,x=(66+41*Math.sin(a*RAD)).toFixed(1),y=(66-41*Math.cos(a*RAD)).toFixed(1);s+=`<text x="${x}" y="${y}" transform="rotate(${a} ${x} ${y})" text-anchor="middle" dominant-baseline="central" font-size="${i%4?10:14}" font-weight="${i%4?600:800}" fill="${c==="N"?"#e4002b":"var(--ink)"}">${c}</text>`});
+  s+=`</g><circle cx="66" cy="66" r="17" fill="var(--bg)" stroke="var(--line)"/><circle cx="66" cy="66" r="4" fill="var(--mut)"/><path d="M66 0 L59 12 L73 12Z" fill="#e4002b"/>`;$("dial").innerHTML=s})();
+let dg=null;const dang=e=>{const r=$("dial").getBoundingClientRect();return Math.atan2(e.clientX-r.left-r.width/2,-(e.clientY-r.top-r.height/2))/RAD};
+$("dial").addEventListener("pointerdown",e=>{if(S.live){$("st").textContent="Der Kompass dreht gerade – zum Drehen per Hand erst „Kompass stoppen“.";return}dg=dang(e);try{$("dial").setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
+$("dial").addEventListener("pointermove",e=>{if(dg==null)return;const a=dang(e);S.hd=norm(S.hd-wrap(a-dg));dg=a;redrawSoon()});
+const dEnd=()=>{if(dg!=null){dg=null;store.set("hd",S.hd)}};$("dial").addEventListener("pointerup",dEnd);$("dial").addEventListener("pointercancel",dEnd);
 const ro=new ResizeObserver(resize);ro.observe(fig);resize();addEventListener("visibilitychange",()=>{if(!document.hidden)resize()});addEventListener("pageshow",resize);
 setFov(S.fov);setEx(S.ex);calText();goTo(PRE[0].n,PRE[0].lat,PRE[0].lon,PRE[0].h);$("st").textContent="Über das Panorama wischen oder Kompass starten.";
 }
