@@ -429,13 +429,22 @@ $("btnCal").onclick=()=>{const q=vis.find(v=>v.p.n===$("calP").value);if(!q)retu
   if(!S.live||S.raw==null){$("calSt").textContent="Erst den Kompass starten, dann auf den Gipfel zielen.";return}
   calCur=q.p.n;S.off=wrap(q.p.az-(S.raw+DECL));store.set("off",S.off);calText();redrawSoon()};
 $("btnCalR").onclick=()=>{S.off=0;store.set("off",0);calText();redrawSoon()};
-$("btnGps").onclick=()=>{if(!navigator.geolocation){$("st").textContent="Dieses Gerät meldet keinen Standort – oben einen Ort suchen.";return}
-  $("st").textContent="Suche deinen Standort …";
-  navigator.geolocation.getCurrentPosition(async pos=>{const c=pos.coords,la=c.latitude,lo=c.longitude;
-    $("st").textContent=`Standort gefunden (± ${Math.round(c.accuracy)} m).`;goTo("Aktueller Standort",la,lo,null);
-    try{const r=await fetch(`https://photon.komoot.io/reverse?lat=${la}&lon=${lo}&lang=de`);const p=((await r.json()).features||[])[0]?.properties;
-      if(p&&locName==="Aktueller Standort"){locName="Aktueller Standort · "+(p.name||p.city||p.district||"");$("q").value=locName}}catch(e){}},
-  ()=>{$("st").textContent="Standort nicht freigegeben – in den Einstellungen für Safari erlauben oder oben einen Ort suchen."},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})};
+/* Standort: Fehlerarten unterscheiden, bei Zeitüberschreitung ungenauer nochmal versuchen, bei Sperre konkrete Hilfe zeigen */
+const UA=navigator.userAgent,IOS=/iP(hone|ad|od)/.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1),MACSAF=!IOS&&/Safari/.test(UA)&&!/Chrome|Chromium|Edg|Firefox/.test(UA);
+const GEO_HELP=IOS?"So gibst du ihn frei:<br>1. Einstellungen → Datenschutz &amp; Sicherheit → Ortungsdienste: einschalten, darunter <b>Safari-Websites</b> auf „Beim Verwenden der App“.<br>2. Einstellungen → Apps → Safari → <b>Standort</b>: „Fragen“ oder „Erlauben“.<br>3. In Safari im Seitenmenü links in der Adressleiste → Website-Einstellungen → <b>Standort</b>: „Erlauben“.<br>Danach Seite neu laden und nochmal tippen."
+  :MACSAF?"So gibst du ihn frei: Safari → Einstellungen → Websites → <b>Standort</b> → diese Seite auf „Erlauben“. Außerdem Systemeinstellungen → Datenschutz &amp; Sicherheit → Ortungsdienste: Safari einschalten. Danach Seite neu laden."
+  :"Erlaube den Standort über das Symbol links in der Adressleiste und lade die Seite neu.";
+async function gotPos(pos){const c=pos.coords,la=c.latitude,lo=c.longitude;
+  $("st").textContent=`Standort gefunden (± ${Math.round(c.accuracy)} m).`;goTo("Aktueller Standort",la,lo,null);
+  try{const r=await fetch(`https://photon.komoot.io/reverse?lat=${la}&lon=${lo}&lang=de`);const p=((await r.json()).features||[])[0]?.properties;
+    if(p&&locName==="Aktueller Standort"){locName="Aktueller Standort · "+(p.name||p.city||p.district||"");$("q").value=locName}}catch(e){}}
+function getPos(hi){navigator.geolocation.getCurrentPosition(gotPos,e=>{
+    if(e.code===1){$("st").innerHTML="<b>Der Standort ist für diese Seite gesperrt.</b> "+GEO_HELP;return}
+    if(hi){$("st").textContent="Genaue Ortung dauert – versuche es mit ungefährem Standort …";getPos(false);return}
+    $("st").textContent=e.code===3?"Die Standortsuche hat zu lange gedauert – bitte nochmal tippen (im Freien oder mit WLAN geht es schneller) oder oben einen Ort suchen.":"Das Gerät konnte gerade keinen Standort bestimmen – sind die Ortungsdienste an? Bitte nochmal tippen oder oben einen Ort suchen."},
+  hi?{enableHighAccuracy:true,timeout:12000,maximumAge:60000}:{enableHighAccuracy:false,timeout:25000,maximumAge:600000})}
+$("btnGps").onclick=()=>{if(!navigator.geolocation||!window.isSecureContext){$("st").textContent="Dieser Browser gibt hier keinen Standort heraus – oben einen Ort suchen.";return}
+  $("st").textContent="Suche deinen Standort …";getPos(true)};
 
 (()=>{let s=`<circle cx="66" cy="66" r="65" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/><g id="ring">`;
   for(let a=0;a<360;a+=7.5){const sn=Math.sin(a*RAD),cs=Math.cos(a*RAD);s+=`<line x1="${(66+54.5*sn).toFixed(1)}" y1="${(66-54.5*cs).toFixed(1)}" x2="${(66+62*sn).toFixed(1)}" y2="${(66-62*cs).toFixed(1)}" stroke="var(--mut)" stroke-opacity=".55" stroke-width="2.2" stroke-linecap="round"/>`}
