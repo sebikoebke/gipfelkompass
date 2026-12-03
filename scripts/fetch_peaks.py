@@ -23,7 +23,7 @@ def query(s, w, n, e):
 
 def fetch(q):
     data = urllib.parse.urlencode({"data": q}).encode()
-    for attempt in range(10):
+    for attempt in range(8):
         url = ENDPOINTS[attempt % len(ENDPOINTS)]
         try:
             req = urllib.request.Request(url, data=data, headers={"User-Agent": UA})
@@ -35,7 +35,7 @@ def fetch(q):
             return text
         except Exception as ex:
             print(f"  Versuch {attempt + 1} an {url} fehlgeschlagen: {ex}", flush=True)
-            time.sleep(min(120, 15 * (attempt + 1)))
+            time.sleep(min(60, 10 * (attempt + 1)))
     return None
 
 
@@ -59,11 +59,29 @@ def parse_ele(v):
     return int(round(x)) if -500 < x < 9000 else None
 
 
+def write_index():
+    index = {}
+    for fn in sorted(os.listdir(OUT)):
+        if fn.endswith(".json") and fn != "index.json":
+            with open(os.path.join(OUT, fn), encoding="utf-8") as f:
+                index[fn[:-5]] = len(json.load(f))
+    with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as f:
+        json.dump(index, f, separators=(",", ":"))
+    return index
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    failed = 0
-    for s in range(S, N, B):
-        for w in range(W, E, B):
+    failed, start = 0, time.time()
+    budget = float(os.environ.get("ZEITBUDGET_MIN", "270")) * 60
+    blocks = [(s, w) for s in range(S, N, B) for w in range(W, E, B)]
+    # zuerst die Alpen und ihr Umland, dann nach aussen
+    blocks.sort(key=lambda b: (b[0] + B / 2 - 46.5) ** 2 + ((b[1] + B / 2 - 9) * 0.7) ** 2)
+    for s, w in blocks:
+        if time.time() - start > budget:
+            print("Zeitbudget erreicht - Rest beim naechsten Lauf", flush=True)
+            break
+        if True:
             n, e = s + B, w + B
             print(f"Block {s}..{n} N, {w}..{e} E", flush=True)
             text = fetch(query(s, w, n, e))
@@ -100,14 +118,9 @@ def main():
                     elif os.path.exists(path):
                         os.remove(path)
             print(f"  {sum(len(v) for v in cells.values())} Gipfel", flush=True)
+            write_index()
             time.sleep(5)
-    index = {}
-    for fn in sorted(os.listdir(OUT)):
-        if fn.endswith(".json") and fn != "index.json":
-            with open(os.path.join(OUT, fn), encoding="utf-8") as f:
-                index[fn[:-5]] = len(json.load(f))
-    with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as f:
-        json.dump(index, f, separators=(",", ":"))
+    index = write_index()
     print(f"Fertig: {len(index)} Zellen, {sum(index.values())} Gipfel, {failed} Bloecke fehlgeschlagen")
     if not index:
         sys.exit(1)
