@@ -126,7 +126,7 @@ function elev(lat,lon,z,mx){
   if(mx)return Math.max(t[i],t[i+1],t[i+256],t[i+257]);
   return (t[i]*(1-fx)+t[i+1]*fx)*(1-fy)+(t[i+256]*(1-fx)+t[i+257]*fx)*fy;
 }
-const zf=d=>d<25000?11:d<210000?10:9;
+let Q=0;const zf=d=>Math.min(13,(d<25000?11:d<210000?10:9)+Q);const pxm=z=>156543*O.cp/(1<<z);
 async function demAt(lat,lon){for(let i=0;i<80;i++){miss=false;const h=elev(lat,lon,12);if(!miss)return h;if(netFail)return null;await sleep(150)}return null}
 
 /* ---------- Standort ---------- */
@@ -142,10 +142,10 @@ function column(az){
   while(d<DMAX){
     const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=sp*cd+cp*sd*ct;
     const lat=Math.asin(sp2),lon=l1+Math.atan2(st*sd*cp,cd-sp*sp2);
-    const h=elev(lat/RAD,lon/RAD,zf(d),d>40000);
+    const z=zf(d),h=elev(lat/RAD,lon/RAD,z,d>40000&&!Q);
     const a=Math.atan((h-O.h-d*d*c)/d)/RAD;
     if(a>maxA){out.push(maxA,a,d,h,prevVis?0:1);maxA=a;prevVis=true}else prevVis=false;
-    d+=d<2000?10:d*0.004;
+    d+=Math.max(d<2000?8:0,Math.min(d*0.004,pxm(z)*(Q?1.2:2)));
   }
   return {p:new Float32Array(out),top:maxA,ok:!miss};
 }
@@ -158,7 +158,7 @@ function prefetch(hd,fov){
       const t=tiles.get(k);if(t===undefined){want(k);miss2++}else if(t===null)miss2++}}
   return miss2;
 }
-function colAt(key){let c=cols.get(key);if(c)return c;c=column(key/100);if(c.ok){if(cols.size>60000)cols.clear();cols.set(key,c)}return c}
+function colAt(key){let c=cols.get(key);if(c)return c;c=column(key/500);if(c.ok){if(cols.size>60000)cols.clear();cols.set(key,c)}return c}
 
 /* ---------- Farben ---------- */
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -234,12 +234,13 @@ function resize(){W=fig.clientWidth;H=fig.clientHeight;if(!W||!H)return;dpr=Math
 const sky=[];
 function draw(){
   if(!W||!O.ver)return;
-  const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*100)),hd=S.hd,cw=cv.width,ch=cv.height;
+  const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*500)),hd=S.hd,cw=cv.width,ch=cv.height;
+  const nq=Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step))));if(nq!==Q){Q=nq;cols.clear()}
   if(prefetch(hd,fov)>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!queue.length&&!active)setTimeout(redrawSoon,500);return}
   const C=new Array(W);let top=-90,inc=0;
-  for(let x=0;x<W;x++){const az=hd+(x+0.5-W/2)*step;const key=Math.round(norm(az)*100/ks)*ks%36000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
+  for(let x=0;x<W;x++){const az=hd+(x+0.5-W/2)*step;const key=Math.round(norm(az)*500/ks)*ks%180000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
   if(top<-2)top=0.5;
-  const ppd=W/fov*S.ex,Y=a=>(H*0.3+(top-a)*ppd)*dpr;
+  const ppd=W/fov*S.ex,Y=a=>(H*(W<600?0.42:0.3)+(top-a)*ppd)*dpr;
   for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));const r=lerp(70,163,t),g=lerp(128,194,t),b=lerp(198,228,t);sky[y]=(255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0)}
   for(let y=0;y<ch;y++)buf.fill(sky[y],y*cw,(y+1)*cw);
   const xs=Math.max(1,Math.round(dpr));
@@ -272,11 +273,19 @@ function labels(C,Y,top,step){
     vis.push({p,x,a,e,y:Y(ya)/dpr});
   }
   vis.sort((m,n)=>n.a-m.a);
-  const cands=vis.slice(0,140),boxes=cands.map(q=>({a:q.x-4,b:q.x+4,t:q.y-4,u:q.y+4})),leads=[],ov=(r,q)=>r.a<q.b&&r.b>q.a&&r.t<q.u&&r.u>q.t;
+  const cands=vis.slice(0,W<600?260:140),boxes=cands.map(q=>({a:q.x-4,b:q.x+4,t:q.y-4,u:q.y+4})).concat([{a:0,b:135,t:0,u:36}]),leads=[],ov=(r,q)=>r.a<q.b&&r.b>q.a&&r.t<q.u&&r.u>q.t;
   const cr=(a,b)=>{const d=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);const A=[a[0],a[1]],B=[a[2],a[3]],Cc=[b[0],b[1]],D=[b[2],b[3]];return d(A,B,Cc)*d(A,B,D)<0&&d(Cc,D,A)*d(Cc,D,B)<0};
   const hit=(x1,y1,x2,y2,k)=>{for(let i=0;i<=10;i++){const x=x1+(x2-x1)*i/10,y=y1+(y2-y1)*i/10;if(x>k.a&&x<k.b&&y>k.t&&y<k.u)return true}return false};
   const shown=[];
-  for(const q of cands){
+  if(W<600)for(const q of cands){
+    let t=q.p.n;const cw2=6.4,room=q.y-12;let n=Math.min(t.length,Math.floor((room-4)/cw2));if(n<4)continue;if(n<t.length)t=t.slice(0,n-1)+"…";
+    const L=t.length*cw2+4;
+    for(const dx of [0,-13,13,-26,26]){const lx=q.x+dx;if(lx<8||lx>W-8)continue;
+      const bot=q.y-8-(dx?6:0),box={a:lx-7,b:lx+7,t:bot-L,u:bot+1},Ld=[lx,bot+1,q.x,q.y-5];if(box.t<2)continue;
+      if(boxes.some(k=>ov(box,k)||(dx&&hit(Ld[0],Ld[1],Ld[2],Ld[3],k)))||leads.some(l=>hit(l[0],l[1],l[2],l[3],box)||(dx&&cr(l,Ld))))continue;
+      boxes.push(box);if(dx)leads.push(Ld);shown.push(q);
+      o+=(dx?`<line x1="${lx}" y1="${bot+1}" x2="${q.x}" y2="${q.y-5}" stroke="rgba(15,39,64,.55)"/>`:"")+`<circle cx="${q.x}" cy="${q.y}" r="2.4" fill="#e4002b" stroke="#fff" stroke-width="1"/><text transform="translate(${lx} ${bot}) rotate(-90)" dominant-baseline="central" fill="#0f2740" stroke="rgba(255,255,255,.85)" stroke-width="3" paint-order="stroke" font-size="11.5" font-weight="600">${esc(t)}</text>`;break}}
+  else for(const q of cands){
     const t=q.p.n.length>22?q.p.n.slice(0,21)+"…":q.p.n,w=t.length*6.6+6,s2=w/2+8;let done=false;
     for(let r=0;r<8&&!done;r++){const by=q.y-8-r*16;if(by<14)break;
       for(const dx of r?[0,-s2,s2]:[0]){const lx=q.x+dx,a=lx-w/2,b=lx+w/2;if(a<2||b>W-2)continue;
