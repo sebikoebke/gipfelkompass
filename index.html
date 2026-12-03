@@ -116,15 +116,16 @@ async function loadTile(key){
   catch(e){tiles.set(key,"err");nErr++;if(!nOk&&nErr>3)netFail=true}
 }
 let miss=false;
-function elev(lat,lon,z){
+function elev(lat,lon,z,mx){
   const n=1<<z,xf=(lon+180)/360*n,s=Math.sin(lat*RAD),yf=(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n;
   const tX=Math.floor(xf),tY=Math.floor(yf),key=z+"/"+tX+"/"+tY,t=tiles.get(key);
   if(t===undefined){want(key);miss=true;return 0}if(t===null){miss=true;return 0}if(t==="err")return 0;
   let px=(xf-tX)*256-0.5,py=(yf-tY)*256-0.5;if(px<0)px=0;if(py<0)py=0;if(px>254.999)px=254.999;if(py>254.999)py=254.999;
   const ix=px|0,iy=py|0,fx=px-ix,fy=py-iy,i=iy*256+ix;
+  if(mx)return Math.max(t[i],t[i+1],t[i+256],t[i+257]);
   return (t[i]*(1-fx)+t[i+1]*fx)*(1-fy)+(t[i+256]*(1-fx)+t[i+257]*fx)*fy;
 }
-const zf=d=>d<15000?11:d<60000?10:d<150000?9:8;
+const zf=d=>d<25000?11:d<210000?10:9;
 async function demAt(lat,lon){for(let i=0;i<80;i++){miss=false;const h=elev(lat,lon,12);if(!miss)return h;if(netFail)return null;await sleep(150)}return null}
 
 /* ---------- Standort ---------- */
@@ -139,7 +140,7 @@ function column(az){
   while(d<DMAX){
     const dl=d/R,sd=Math.sin(dl),cd=Math.cos(dl),sp2=sp*cd+cp*sd*ct;
     const lat=Math.asin(sp2),lon=l1+Math.atan2(st*sd*cp,cd-sp*sp2);
-    const h=elev(lat/RAD,lon/RAD,zf(d));
+    const h=elev(lat/RAD,lon/RAD,zf(d),d>40000);
     const a=Math.atan((h-O.h-d*d*c)/d)/RAD;
     if(a>maxA){out.push(maxA,a,d,h,prevVis?0:1);maxA=a;prevVis=true}else prevVis=false;
     d+=d<4000?12:d*0.003;
@@ -157,7 +158,7 @@ function shade(h,d,dark){
   else if(h<2550){const t=(h-2150)/400;r=lerp(138,240,t);g=lerp(136,244,t);b=lerp(128,249,t)}
   else{r=240;g=244;b=249}
   if(dark){r*=0.62;g*=0.62;b*=0.66}
-  const f=1-Math.exp(-d/65000);r=lerp(r,176,f);g=lerp(g,198,f);b=lerp(b,220,f);
+  const f=0.8*(1-Math.exp(-d/120000));r=lerp(r,170,f);g=lerp(g,194,f);b=lerp(b,222,f);
   return (255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0);
 }
 
@@ -254,7 +255,9 @@ function labels(C,Y,top,step){
     let e=p.e;if(e==null){miss=false;e=elev(p.la,p.lo,zf(p.d));if(miss)continue}
     const a=Math.atan((e-O.h-p.d*p.d*c2)/p.d)/RAD;
     if(a<occl(c,p.d-Math.max(250,p.d*0.012))-0.012)continue;
-    vis.push({p,x,a,e,y:Y(a)/dpr});
+    let ta=-90;const pp=c.p;for(let i=0;i<pp.length;i+=5){const dd=pp[i+2];if(dd>p.d*1.03)break;if(dd>p.d*0.97&&pp[i+1]>ta)ta=pp[i+1]}
+    const ya=ta>-90&&a>ta&&a-ta<0.2?ta:a;
+    vis.push({p,x,a,e,y:Y(ya)/dpr});
   }
   vis.sort((m,n)=>n.a-m.a);
   const cands=vis.slice(0,140),boxes=cands.map(q=>({a:q.x-4,b:q.x+4,t:q.y-4,u:q.y+4})),leads=[],ov=(r,q)=>r.a<q.b&&r.b>q.a&&r.t<q.u&&r.u>q.t;
