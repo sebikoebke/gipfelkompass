@@ -109,11 +109,12 @@ const tiles=new Map(),queue=[];let active=0,nOk=0,nErr=0,netFail=false;
 const tc=document.createElement("canvas");tc.width=tc.height=256;const tx=tc.getContext("2d",{willReadFrequently:true});
 function want(key){if(tiles.has(key))return;tiles.set(key,null);queue.push(key);pump()}
 function pump(){while(active<6&&queue.length){const k=queue.shift();active++;loadTile(k).finally(()=>{active--;pump();loadUI();redrawSoon()})}}
-async function loadTile(key){
-  try{const r=await fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"+key+".png");if(!r.ok)throw new Error(r.status);
-    const bmp=await createImageBitmap(await r.blob());tx.drawImage(bmp,0,0);const d=tx.getImageData(0,0,256,256).data;
+async function loadTile(key,tries=0){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);
+  try{const r=await fetch("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/"+key+".png",{signal:ac.signal});if(!r.ok)throw new Error(r.status);
+    const bl=await r.blob();clearTimeout(tm);const bmp=await createImageBitmap(bl);tx.drawImage(bmp,0,0);const d=tx.getImageData(0,0,256,256).data;
     const a=new Float32Array(65536);for(let i=0,j=0;i<65536;i++,j+=4)a[i]=d[j]*256+d[j+1]+d[j+2]/256-32768;tiles.set(key,a);nOk++}
-  catch(e){tiles.set(key,"err");nErr++;if(!nOk&&nErr>3)netFail=true}
+  catch(e){clearTimeout(tm);if(tries<2&&!netFail)return loadTile(key,tries+1);tiles.set(key,"err");nErr++;if(!nOk&&nErr>3)netFail=true}
 }
 let miss=false;
 function elev(lat,lon,z,mx){
@@ -228,12 +229,12 @@ function bs(x){let l=0,h=PK.length;while(l<h){const m=(l+h)>>1;if(PK[m].az<x)l=m
 
 /* ---------- Zeichnen ---------- */
 let W=0,H=0,dpr=1,img=null,buf=null,vis=[];
-function resize(){W=fig.clientWidth;H=fig.clientHeight;dpr=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);img=ctx.createImageData(cv.width,cv.height);buf=new Uint32Array(img.data.buffer);redrawSoon()}
+function resize(){W=fig.clientWidth;H=fig.clientHeight;if(!W||!H)return;dpr=Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);img=ctx.createImageData(cv.width,cv.height);buf=new Uint32Array(img.data.buffer);redrawSoon()}
 const sky=[];
 function draw(){
   if(!W||!O.ver)return;
   const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*100)),hd=S.hd,cw=cv.width,ch=cv.height;
-  if(prefetch(hd,fov)>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";return}
+  if(prefetch(hd,fov)>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!queue.length&&!active)setTimeout(redrawSoon,500);return}
   const C=new Array(W);let top=-90,inc=0;
   for(let x=0;x<W;x++){const az=hd+(x+0.5-W/2)*step;const key=Math.round(norm(az)*100/ks)*ks%36000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
   if(top<-2)top=0.5;
@@ -293,7 +294,7 @@ function labels(C,Y,top,step){
   $("tb").innerHTML=list.map(q=>`<tr><td>${esc(q.p.n)}</td><td class="n">${fmt(q.p.az)}°</td><td class="n">${fmt(q.p.d/1000,q.p.d<10000?1:0)} km</td><td class="n">${Math.round(q.e).toLocaleString("de-DE")} m</td></tr>`).join("")||`<tr><td colspan="4">${PK.length?"Kein benannter Gipfel in diesem Ausschnitt sichtbar.":"Gipfel werden geladen …"}</td></tr>`;
   fillCal(shown.length?shown:vis.slice(0,30));
 }
-let raf=0,tmr=0;const redrawSoon=()=>{if(raf||tmr)return;if(queue.length||active)tmr=setTimeout(()=>{tmr=0;raf=requestAnimationFrame(()=>{raf=0;draw()})},350);else raf=requestAnimationFrame(()=>{raf=0;draw()})};
+let pend=false;const redrawSoon=()=>{if(pend)return;pend=true;const go=()=>{if(pend){pend=false;draw()}};if(queue.length||active)setTimeout(go,350);else{requestAnimationFrame(go);setTimeout(go,120)}};
 function loadUI(){const n=queue.length+active;let t=netFail?"Keine Geländedaten erreichbar – Internet prüfen":n?`Lade Gelände … (${n})`:"";if(pkState)t=t?t+" · "+pkState:pkState;$("load").textContent=t;$("load").hidden=!t}
 
 /* ---------- Bedienung ---------- */
@@ -351,7 +352,7 @@ $("btnGps").onclick=()=>{if(!navigator.geolocation){$("gpsSt").textContent="Kein
     $("gpsSt").textContent=`${fmt(c.latitude,4)}° N, ${fmt(c.longitude,4)}° O · Augenhöhe ${Math.round(h)} m`+(g!=null?" (aus Geländemodell)":"")},
   ()=>{$("gpsSt").textContent="Standort nicht freigegeben – bitte in den Einstellungen erlauben oder Standort aus der Liste wählen."},{enableHighAccuracy:true,timeout:15000})};
 
-const ro=new ResizeObserver(resize);ro.observe(fig);
+const ro=new ResizeObserver(resize);ro.observe(fig);resize();addEventListener("visibilitychange",()=>{if(!document.hidden)resize()});addEventListener("pageshow",resize);
 setFov(S.fov);setEx(S.ex);calText();setView(S.vi);$("st").textContent="Über das Panorama wischen oder Kompass starten.";
 }
 </script>
