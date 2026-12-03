@@ -334,7 +334,7 @@ async function search(q){
     const items=(j.features||[]).map(f=>{const p=f.properties||{},c=f.geometry.coordinates,t=TYPE[p.osm_value]||"";
       const nm=p.name||[p.street,p.housenumber].filter(Boolean).join(" ")||p.city||"Ort";
       return{n:nm,d:[t,p.city&&p.city!==nm?p.city:"",p.state,p.country].filter(Boolean).join(", "),lat:c[1],lon:c[0],h:null}});
-    showSug(pre.concat(items).slice(0,10))}
+    const seen=new Set();showSug(pre.concat(items).filter(it=>{const k=it.n+"|"+it.d;if(seen.has(k))return false;seen.add(k);return true}).slice(0,10))}
   catch(e){if(e.name!=="AbortError")showSug(pre,"Suche gerade nicht erreichbar")}
 }
 function pick(it){if(!it)return;$("q").blur();goTo(it.n,it.lat,it.lon,it.h)}
