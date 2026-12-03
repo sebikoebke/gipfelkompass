@@ -158,7 +158,7 @@ function prefetch(hd,fov){
       const t=tiles.get(k);if(t===undefined){want(k);miss2++}else if(t===null)miss2++}}
   return miss2;
 }
-function colAt(key){let c=cols.get(key);if(c)return c;c=column(key/500);if(c.ok){if(cols.size>60000)cols.clear();cols.set(key,c)}return c}
+function colAt(key){let c=cols.get(key);if(c)return c;c=column(key/500);if(c.ok){if(cols.size>9000)cols.clear();cols.set(key,c)}return c}
 
 /* ---------- Farben ---------- */
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -235,24 +235,25 @@ const sky=[];
 function draw(){
   if(!W||!O.ver)return;
   const fov=S.fov,step=fov/W,ks=Math.max(1,Math.round(step*500)),hd=S.hd,cw=cv.width,ch=cv.height;
-  const nq=Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step))));if(nq!==Q){Q=nq;cols.clear()}
+  const nq=Math.max(0,Math.min(4,Math.round(Math.log2(0.0385/step))+1));if(nq!==Q){Q=nq;cols.clear()}
   if(prefetch(hd,fov)>0){for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));buf.fill((255<<24)|((lerp(198,228,t)|0)<<16)|((lerp(128,194,t)|0)<<8)|(lerp(70,163,t)|0),y*cw,(y+1)*cw)}ctx.putImageData(img,0,0);sv.innerHTML="";$("rHd").textContent=fmt(norm(hd))+"°";loadUI();if(!queue.length&&!active)setTimeout(redrawSoon,500);return}
-  const C=new Array(W);let top=-90,inc=0;
-  for(let x=0;x<W;x++){const az=hd+(x+0.5-W/2)*step;const key=Math.round(norm(az)*500/ks)*ks%180000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
+  const C=new Array(cw);let top=-90,inc=0;const dstep=fov/cw,kd=Math.max(1,Math.round(dstep*500));
+  for(let x=0;x<cw;x++){const az=hd+(x+0.5-cw/2)*dstep;const key=Math.round(norm(az)*500/kd)*kd%180000;const c=colAt(key);C[x]=c;if(!c.ok)inc++;if(c.top>top)top=c.top}
   if(top<-2)top=0.5;
   const ppd=W/fov*S.ex,Y=a=>(H*(W<600?0.42:0.3)+(top-a)*ppd)*dpr;
   for(let y=0;y<ch;y++){const t=Math.min(1,y/(ch*0.55));const r=lerp(70,163,t),g=lerp(128,194,t),b=lerp(198,228,t);sky[y]=(255<<24)|((b|0)<<16)|((g|0)<<8)|(r|0)}
   for(let y=0;y<ch;y++)buf.fill(sky[y],y*cw,(y+1)*cw);
-  const xs=Math.max(1,Math.round(dpr));
-  for(let x=0;x<W;x++){
-    const p=C[x].p,x0=Math.round(x*dpr),x1=Math.min(cw,Math.round((x+1)*dpr));
-    for(let i=0;i<p.length;i+=5){
-      const a0=p[i],a1=p[i+1],d=p[i+2],h=p[i+3];
-      let y0=Math.round(Y(a1)),y1=a0<-80?ch:Math.round(Y(a0));if(y1<=0||y0>=ch)continue;if(y0<0)y0=0;if(y1>ch)y1=ch;if(y1<=y0)y1=y0+1;
-      const col=shade(h,d,false);
-      for(let y=y0;y<y1&&y<ch;y++){const o=y*cw;for(let xx=x0;xx<x1;xx++)buf[o+xx]=col}
-      const nx=i+5<p.length?p[i+9]:1;
-      if(nx===1){const lc=shade(h,d,true),ly=Math.max(0,y0),lt=Math.min(ch,ly+(d<30000?2:1)*xs);for(let y=ly;y<lt;y++){const o=y*cw;for(let xx=x0;xx<x1;xx++)buf[o+xx]=lc}}
+  const blend=(o,c,f)=>{const b=buf[o],k=1-f;buf[o]=(255<<24)|(((((b>>16)&255)*k+((c>>16)&255)*f)|0)<<16)|(((((b>>8)&255)*k+((c>>8)&255)*f)|0)<<8)|((((b&255)*k+(c&255)*f)|0))};
+  for(let x=0;x<cw;x++){
+    const p=C[x].p,n=p.length;
+    for(let i=0;i<n;i+=5){
+      const a0=p[i],a1=p[i+1],d=p[i+2],h=p[i+3],yf0=Y(a1),yf1=a0<-80?ch:Y(a0);
+      if(yf1<=0||yf0>=ch)continue;
+      let y0=Math.ceil(yf0-0.5),y1=Math.min(ch,Math.ceil(yf1-0.5));if(y0<0)y0=0;
+      const col=shade(h,d,false);for(let y=y0;y<y1;y++)buf[y*cw+x]=col;
+      if(i+5>=n||p[i+9]===1){const lc=shade(h,d,true),r0=Math.floor(yf0);
+        if(r0>=0)blend(r0*cw+x,lc,Math.min(1,r0+1-yf0));
+        for(let y=Math.max(0,r0+1),e=Math.min(ch,r0+1+(d<30000?2:1));y<e;y++)buf[y*cw+x]=lc}
     }
   }
   ctx.putImageData(img,0,0);
@@ -264,7 +265,7 @@ function labels(C,Y,top,step){
   const hd=S.hd,fov=S.fov,c2=(1-K)/(2*R);let o=`<line x1="${W/2}" y1="0" x2="${W/2}" y2="${H}" stroke="#e4002b" stroke-width="2"/>`;
   const cand=peaksIn(hd-fov/2,hd+fov/2);vis=[];
   for(const p of cand){
-    const x=W/2+wrap(p.az-hd)/step;const xi=Math.max(0,Math.min(W-1,Math.floor(x)));const c=C[xi];if(!c||!c.ok)continue;
+    const x=W/2+wrap(p.az-hd)/step;const xi=Math.max(0,Math.min(C.length-1,Math.floor(x*dpr)));const c=C[xi];if(!c||!c.ok)continue;
     let e=p.e;if(e==null){miss=false;e=elev(p.la,p.lo,zf(p.d));if(miss)continue}
     const a=Math.atan((e-O.h-p.d*p.d*c2)/p.d)/RAD;
     if(a<occl(c,p.d-Math.max(250,p.d*0.012))-0.012)continue;
